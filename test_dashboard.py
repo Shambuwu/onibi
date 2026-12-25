@@ -18,9 +18,11 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("Unverified", html)
         self.assertIn("At least 2.5 over budget", html)
         self.assertIn("≥7 / 15", html)
+        self.assertIn("Insufficient resources", html)
+        self.assertIn("short 500", html)
         self.assertIn("0 bytes", html)
         self.assertIn("connect-src 'none'", html)
-        self.assertIn("Four independent fictional examples", html)
+        self.assertIn("Five independent fictional examples", html)
         self.assertNotIn('src="http', html)
 
     def test_safe_text(self):

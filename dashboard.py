@@ -10,6 +10,7 @@ from gear_planner import planner_demo
 from gear_rules import analyze_gear, gear_demo
 from onibi import VERSION
 from loadout_budget import loadout_demo
+from temper_preview import temper_demo
 
 
 def h(value) -> str:
@@ -135,6 +136,33 @@ def loadout_panel(result: dict) -> str:
     """
 
 
+def temper_panel(result: dict) -> str:
+    if result["status"] == "withheld":
+        return '<h2>Preview withheld</h2><p>No complete matching observation.</p>'
+    rows = []
+    for option in result["offers"]:
+        availability = {"affordable":"Affordable", "insufficient":"Insufficient resources",
+                        "unknown":"Cost unknown"}[option["affordability"]]
+        eligibility = {"observed-preview":"Declared menu preview", "withheld":"Protected",
+                       "not-confirmed":"Not confirmed", "unknown":"Eligibility unknown"}[option["eligibility"]]
+        costs = []
+        for r in option["costs"]:
+            required = "Unknown" if r["required"] is None else str(r["required"])
+            available = "Unknown" if r["available"] is None else str(r["available"])
+            deficit = f' · short {r["deficit"]}' if r["deficit"] else ""
+            costs.append(f'{h(r["id"])}: {h(required)} required / {h(available)} owned{h(deficit)}')
+        rows.append(f'<li id="temper-{h(option["offer_id"])}"><span>{h(option["effect"] or "Unknown effect")}<br>'
+                    f'<small>{h(eligibility)} · {"; ".join(costs) or "No confirmed cost list"}</small></span>'
+                    f'<strong>{h(availability)}</strong></li>')
+    return f"""
+    <p class="eyebrow">05 / BLACKSMITH · SEPARATE FICTIONAL TEMPER OPTIONS</p>
+    <h2>Compare before spending materials</h2>
+    <p>Example selected effect: <strong>{h(result["current_effect"])}</strong>. Each offer is an independent alternative, not a chain of purchases.</p>
+    <h3>Declared offers and resource costs</h3><ul class="requirements">{"".join(rows)}</ul>
+    <div class="note">Affordable does not mean recommended or legal. No assumed effect pool, RNG or forge recipe. Locked or uncertain gear is protected; Onibi never performs changes.</div>
+    """
+
+
 CSS = """
 :root{color-scheme:dark;--ink:#131416;--panel:#1d2123;--line:#393934;--gold:#e4b97b;--cream:#f3e8d7;--muted:#c0b9ac;--teal:#b2e0d1;--amber:#f5c780}
 *{box-sizing:border-box}html{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#141719;color:var(--cream)}
@@ -172,7 +200,8 @@ SCRIPT = """
     planner: {pose:'happy', text:'One change meets the example set goal. Verify the actual gear before acting.'},
     character: {pose:'alert', text:'A declared attribute minimum is unmet in this example. Check the effect before equipping.'},
     gear: {pose:'thinking', text:'These gear estimates are provisional. I need real observations before offering live advice.'},
-    loadout: {pose:'alert', text:'The example Onmyo loadout exceeds its declared capacity. The primary Spirit cost is incomplete.'}
+    loadout: {pose:'alert', text:'The example Onmyo loadout exceeds its declared capacity. The primary Spirit cost is incomplete.'},
+    temper: {pose:'thinking', text:'Compare the declared costs first. The expensive example needs more gold and material.'}
   };
   const buttons = [...document.querySelectorAll('button[data-view]')];
   function select(view) {
@@ -198,18 +227,20 @@ def render_dashboard() -> str:
 <title>Onibi · Local companion preview</title><style>{CSS}</style></head>
 <body><main>
 <header><h1 class="brand">ONIBI<small>Way of the companion · v{h(VERSION)}</small></h1><span class="status">DEMO ONLY · NOT LIVE</span></header>
-<div class="notice"><b>Offline preview.</b> Four independent fictional examples. No game process or actual inventory is read.</div>
+<div class="notice"><b>Offline preview.</b> Five independent fictional examples. No game process or actual inventory is read.</div>
 <div class="layout"><section class="card" aria-label="Build advisor demo">
 <nav aria-label="Example views">
 <button data-view="planner" aria-pressed="true" aria-controls="planner">Set planner</button>
 <button data-view="character" aria-pressed="false" aria-controls="character">Attributes</button>
 <button data-view="gear" aria-pressed="false" aria-controls="gear">Gear check</button>
 <button data-view="loadout" aria-pressed="false" aria-controls="loadout">Loadout</button>
+<button data-view="temper" aria-pressed="false" aria-controls="temper">Blacksmith</button>
 </nav>
 <section id="planner" class="panel">{planner_panel(plan)}</section>
 <section id="character" class="panel" hidden>{character_panel(profile.to_dict(), char_gear)}</section>
 <section id="gear" class="panel" hidden>{gear_panel(gear_demo())}</section>
 <section id="loadout" class="panel" hidden>{loadout_panel(loadout_demo())}</section>
+<section id="temper" class="panel" hidden>{temper_panel(temper_demo())}</section>
 </section>
 <aside class="side" aria-label="Onibi companion"><div class="badge">Your spirit companion</div><h2>Onibi</h2>
 <iframe id="mascot" title="Animated Onibi cat" sandbox="allow-scripts" src="mascot/mascot.html?state=happy"></iframe>
