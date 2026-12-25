@@ -83,8 +83,14 @@ def run_full_reference(backend,handle,a,b,*,budget=MAX_BYTES,seconds=MAX_SECONDS
             "scope":"Bounded ordinary committed data passes, exact known names and literal references only; coverage and stability reported separately; not verified inventory."}
 
 @contextmanager
-def bind_game_full_reference(backend,a,b,expected_sha256,expected_size,*,select_game,fingerprint_file,progress=None):
+def bind_game_full_reference(backend,a,b,expected_sha256,expected_size,*,select_game,fingerprint_file,progress=None,preset="reference"):
     """Pin one read-only process handle for the user-started session."""
+    if preset=="reference":
+        observe=run_full_reference
+    elif preset=="locale-key":
+        from locale_key_observe import run_locale_key
+        observe=run_locale_key
+    else: raise AnchorError("Unknown fixed measurement preset")
     if a.name==b.name or not isinstance(expected_sha256,str) or not re.fullmatch(r"[a-f0-9]{64}",expected_sha256) or type(expected_size) is not int or expected_size<=0:
         raise AnchorError("Two distinct anchors and exact expected disk fingerprint required")
     pid=select_game(backend.processes())
@@ -95,7 +101,7 @@ def bind_game_full_reference(backend,a,b,expected_sha256,expected_size,*,select_
         def measure():
             if backend.image_path(handle)!=path or fingerprint_file(Path(path))!=actual:
                 raise AnchorError("Game build changed; observation rejected")
-            result=run_full_reference(backend,handle,a,b,progress=progress)
+            result=observe(backend,handle,a,b,progress=progress)
             if backend.image_path(handle)!=path or fingerprint_file(Path(path))!=actual:
                 raise AnchorError("Game build changed; observation rejected")
             return {"game":"nioh2.exe","build":actual,**result}
