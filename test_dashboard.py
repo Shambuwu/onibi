@@ -20,9 +20,11 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("≥7 / 15", html)
         self.assertIn("Insufficient resources", html)
         self.assertIn("short 500", html)
+        self.assertIn("Verify access to Dream of the Nioh", html)
+        self.assertIn('id="road-depths"',html)
         self.assertIn("0 bytes", html)
         self.assertIn("connect-src 'none'", html)
-        self.assertIn("Five independent fictional examples", html)
+        self.assertIn("Six independent fictional examples", html)
         self.assertNotIn('src="http', html)
 
     def test_safe_text(self):
