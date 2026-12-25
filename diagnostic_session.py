@@ -97,12 +97,12 @@ class SessionFiles:
             raise SessionError("Request must be the fixed session refresh")
         return True
 
-MEASUREMENTS={"exact-name-reference":"full-reference-observation","locale-key-header":"locale-key-observation"}
+MEASUREMENTS={"exact-name-reference":"full-reference-observation","locale-key-header":"locale-key-observation","scaled-record-header":"scaled-record-observation"}
 
 def _interrupted(result):
     if result.get("status") not in MEASUREMENTS.values():
         return True
-    for part in ("name_pass","reference_pass"):
+    for part in ("name_pass","reference_pass","scan"):
         p=result.get(part)
         if isinstance(p,dict) and p.get("stop") in ("read-failed","partial-read","region-query-failed"):
             return True
