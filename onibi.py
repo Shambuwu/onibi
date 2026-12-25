@@ -1,4 +1,4 @@
-"""Onibi 0.1.20: offline build-advisor scaffold, not a game decoder."""
+"""Onibi 0.1.21: offline build-advisor scaffold, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -26,7 +26,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.20"
+VERSION = "0.1.21"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -434,9 +434,72 @@ def record_self_test(backend):
             child.stdout.close()
 
 
+
+def full_fixture_process():
+    import struct
+    buf=C.create_string_buffer(8192)
+    data=bytearray(8192)
+    for at, code, vals, name_at, name in ((4090, "A1B2", (123,234,345,456,567,678), 1024, "Synthetic Alpha"), (4234, "C3D4", (124,235,346,457,568,679), 6000, "Synthetic Bravo")):
+        data[at:at+2]=bytes.fromhex(code)
+        data[at+6:at+8]=struct.pack("<H",vals[0])
+        data[at+12:at+16]=struct.pack("<I",vals[1])
+        for off,val in zip((18,20,22,24),vals[2:]):
+            data[at+off:at+off+2]=struct.pack("<H",val)
+        encoded=name.encode("utf-16-le")
+        data[name_at:name_at+len(encoded)]=encoded
+    C.memmove(buf,bytes(data),len(data))
+    print(json.dumps({"address":C.addressof(buf),"length":len(data)}),flush=True)
+    sys.stdin.readline()
+
+
+def full_self_test(backend):
+    from anchor_observe import Region, AnchorError
+    from differential_observe import Sample
+    from record_observe import RecordSample
+    from full_observe import run_full, eligible
+    command=[sys.executable,"_full_fixture"] if getattr(sys,"frozen",False) else [sys.executable,os.path.abspath(__file__),"_full_fixture"]
+    child=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    try:
+        line=child.stdout.readline()
+        if not line:
+            raise ProbeError("Full fixture failed")
+        fixture=json.loads(line)
+        with backend.open(child.pid,query_regions=True) as handle:
+            addr,length=fixture["address"],fixture["length"]
+            original=backend.region_at(handle,addr)
+            if not eligible(original) or addr+length>original.base+original.size:
+                raise ProbeError("Unexpected fixture allocation")
+            region=Region(addr,length,original.state,original.protect,original.kind)
+            class FixtureBackend:
+                # Restrict the real child process read to its known fixture only.
+                def regions(self,h):
+                    yield region
+                def region_at(self,h,a):
+                    if not addr<=a<addr+length or backend.region_at(h,addr)!=original:
+                        raise ProbeError("Fixture mapping changed")
+                    return region
+                def read_exact(self,h,a,n):
+                    if not addr<=a or a+n>addr+length:
+                        raise ProbeError("Outside fixture")
+                    return backend.read_exact(h,a,n)
+            result=run_full(FixtureBackend(),handle,Sample("Synthetic Alpha",(123,234,345,456,567,678)),Sample("Synthetic Bravo",(124,235,346,457,568,679)),RecordSample("A1B2",123,234),RecordSample("C3D4",124,235))
+            if not result["scan"]["coverage_complete"] or result["scan"]["read_bytes"]!=length or result["record_recheck"]["same_region_serialized_stride_pairs"]!=1 or result["shared_six_value_profile_count"]<1 or any(w["counts"]["name_utf-16-le"]!=1 for w in result["visible_anchors"]):
+                raise ProbeError("Full fixture mismatch")
+            return {**result,"status":"pass","fixture":"synthetic-full-child"}
+    finally:
+        if child.stdin:
+            child.stdin.close()
+        try:
+            child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            child.kill();child.wait()
+        if child.stdout:
+            child.stdout.close()
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "reference-self-test", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "reference-self-test", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
     p.add_argument("--record-a", help="First catalogue hex|level|familiarity hypothesis")
     p.add_argument("--record-b", help="Second catalogue hex|level|familiarity hypothesis")
@@ -474,6 +537,37 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     anchor_args=(args.expected_build,args.expected_size,args.anchor_name,args.anchor_level,args.anchor_familiarity,
                  args.anchor_base_attack,args.anchor_break,args.anchor_block)
+    if args.command=="_full_fixture":
+        full_fixture_process()
+        return 0
+    if args.command=="full-self-test":
+        from anchor_observe import AnchorError
+        try:
+            result=full_self_test(WinReadOnly())
+            print(json.dumps({"version":VERSION,**result}))
+            return 0
+        except (AnchorError,ProbeError,ValueError,OSError) as exc:
+            print(json.dumps({"version":VERSION,"status":"unavailable","reason":str(exc)}))
+            return 2
+    if args.command=="full-observe":
+        if not args.offline or any(v is None for v in (args.expected_build,args.expected_size,args.record_a,args.record_b,args.diff_a,args.diff_b)):
+            p.error("full-observe requires --offline, fingerprint and size, both --record and both --diff samples")
+        if any(v is not None for v in anchor_args[2:]) or args.segment is not None:
+            p.error("Unrelated anchor options")
+        from full_observe import observe_game_full
+        from differential_observe import parse_sample
+        from record_observe import parse_record
+        from anchor_observe import AnchorError
+        try:
+            result=observe_game_full(WinReadOnly(),parse_sample(args.diff_a),parse_sample(args.diff_b),parse_record(args.record_a),parse_record(args.record_b),args.expected_build,args.expected_size,select_game=select_game,fingerprint_file=fingerprint_file,progress=lambda n,total:print(f"Scanning game data: {n/1024**3:.2f} / {total/1024**3:.2f} GiB",file=sys.stderr,flush=True))
+            print(json.dumps({"version":VERSION,**result}))
+            return 0
+        except KeyboardInterrupt:
+            print(json.dumps({"version":VERSION,"status":"cancelled","inventory":"unverified"}))
+            return 2
+        except (AnchorError,ProbeError,ValueError,OSError) as exc:
+            print(json.dumps({"version":VERSION,"status":"unavailable","reason":str(exc) if not isinstance(exc,OSError) else "Local access error","inventory":"unverified"}))
+            return 2
     if args.command=="record-observe":
         if not args.offline or args.expected_build is None or args.expected_size is None or args.record_a is None or args.record_b is None:
             p.error("record-observe requires --offline, fingerprint and size, --record-a and --record-b")
