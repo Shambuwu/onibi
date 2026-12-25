@@ -2,7 +2,7 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
-## v0.1.28 — integrated build review
+## v0.1.29 — bounded offline diagnostic session
 
 This initial prototype does **not** decode Nioh 2's inventory. No live offsets have been verified. It provides exact executable discovery, minimal process access, fail-closed read bounds, and a synthetic cross-process verification. It never writes game memory, injects code, automates gameplay, dumps memory, or requests elevated privileges. No OCR. No game files or proprietary assets are included. v0.1.1 adds a standalone original Scampuss-inspired cat preview: idle, thinking, happy and alert. Start-menu **Onibi - Mascot preview** opens the local preview. It is not yet a live overlay.
 
@@ -20,7 +20,7 @@ py -3 onibi.py planner-demo
 py -3 -m unittest -v
 ```
 
-Or download `Onibi-0.1.28-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
+Or download `Onibi-0.1.29-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
 
 ## Inventory contract (schema v1)
 
@@ -229,3 +229,18 @@ The [official Nioh 2 product information](https://www.gamecity.ne.jp/nioh2/info_
 ## Integrated build review
 
 `Onibi.exe build-brief-demo` shows a fictional prioritized review. `build-brief-check manual.json [--profile profile.json] [--loadout loadout.json] [--progress progress.json]` combines the existing normalized inventory and explicitly supplied matching revision-bound documents. Complete, structurally consistent equipped inventory is required. Known independent pool budget excesses and attribute minima are presented first, then missing evidence, then contextual progression guidance from the existing stage model. Attribute deficits for multiple items use the maximum required value (the same stat points satisfy overlapping requirements), not the sum; affected item count is reported separately. Unknown requirement fields remain unknown; a known absent spirit does not get a missing-capacity warning. These are review suggestions, not instructions to spend levels, remove a particular core, or an overall readiness/DPS score. No actual equip, game access or live verification.
+
+
+## Offline local diagnostic session
+
+The experimental session is a user-started, visible read-only Onibi data export, not a remote terminal or background service. It runs only in offline singleplayer with the exact confirmed executable size/SHA-256 and two user-observed items supplied at launch. No autostart, external service, network, elevated privileges, game memory writes, game inputs, arbitrary command execution, arbitrary addresses, or raw dumps. Stop with Ctrl+C or close the console before leaving offline play. The game process handle remains pinned for the entire session; changed identity or denied access closes the session without retry. A session is admitted for at most 15 minutes (cooperative measurement deadlines), with at most three exact name/reference measurements, two minutes between starts, and no new measurement near expiry.
+
+The first measurement starts automatically. It performs two bounded streaming passes over ordinary committed non-executable readable private/mapped/image-data regions: first exact two supplied name strings, then aligned literal references to verified name starts. It compares only exact supplied visible anchors near those references, revalidates names, and reports aggregate counts/relative hypotheses and explicit per-pass coverage (4 GiB / 80 seconds maximum each). It is not a pointer-chain search or a verified inventory. The standalone `full-reference-observe` command performs the same one-shot check.
+
+Example syntax (replace placeholders with confirmed **offline** anchors and a fresh absolute folder inside the user's project):
+
+```powershell
+Onibi.exe diagnostic-session --offline --session-dir 'C:\Dev\Onibi\diagnostic-001' --expected-build '<64-char confirmed SHA256>' --expected-size <confirmed bytes> --diff-a '<name>|<level>|<familiarity>|<attack>|<base attack>|<break>|<block>' --diff-b '<second item anchors>'
+```
+
+Onibi creates that new directory (never overwrites existing output). It publishes `session.json` and `result-1.json`. To repeat the **same fixed measurement** in the explicitly started session, create `request-2.json` (then at most `request-3.json`) containing only the exact session token from session.json, `"operation":"refresh"`, and the corresponding numeric `sequence`. A malformed, oversized, changed, linked or unexpected request stops the session. Requests cannot supply command names, arguments, executable names, file paths, pointers, addresses, or arbitrary data-read instructions. Request/result filenames are fixed, result files use exclusive creation, linked/reparse directories are rejected, and output is bounded aggregate JSON. `closed.json` records termination. Network access is not needed. This is a fixed, opt-in measurement exporter, not a mechanism to run commands outside an assistant sandbox. Same-user malware or concurrent directory replacement is not a security boundary; keep the directory controlled, and do not start an untrusted executable. `diagnostic-session-self-test` tests the file protocol with fictional aggregate results only. `full-reference-self-test` reads only known bytes in an Onibi-owned fixture process.

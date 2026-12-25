@@ -122,10 +122,12 @@ class ReferenceEvidence:
             else:
                 self.uncertain[item]+=1
 
-    def name_page(self,base,data):
+    def name_page(self,base,data,*,first=None,last=None):
+        first=base if first is None else first
+        last=base+len(data) if last is None else last
         for (i,enc),needle in self.needles.items():
             for at in _positions(data,needle):
-                if enc=="utf-16-le" and (base+at)%2:continue
+                if not first<=base+at<last or (enc=="utf-16-le" and (base+at)%2):continue
                 key=(i,enc)
                 self.name_counts[key]+=1
                 if self.hits_per_key[key]<NAME_LIMIT:
@@ -133,11 +135,11 @@ class ReferenceEvidence:
                     self.hits_per_key[key]+=1
                     self._near(base,data,at,i)
 
-    def verify_names(self,backend,handle):
+    def verify_names(self,backend,handle,*,is_eligible=lambda r:r.eligible):
         confirmed=[]
         for hit in self.names:
             r=backend.region_at(handle,hit.address)
-            if not isinstance(r,Region) or not r.eligible or not r.base<=hit.address or hit.address+len(hit.text)>r.base+r.size:
+            if not isinstance(r,Region) or not is_eligible(r) or not r.base<=hit.address or hit.address+len(hit.text)>r.base+r.size:
                 self.stale+=1;continue
             data=backend.read_exact(handle,hit.address,len(hit.text))
             if len(data)!=len(hit.text):
@@ -147,7 +149,9 @@ class ReferenceEvidence:
             confirmed.append(hit)
         self.names=confirmed
 
-    def reference_page(self,base,data):
+    def reference_page(self,base,data,*,first=None,last=None):
+        first=base if first is None else first
+        last=base+len(data) if last is None else last
         # Searching literal pointers to the exact string starts is not a
         # pointer-chain or structure reconstruction. Do not dereference
         # unknown addresses and filter naturally aligned 64-bit candidates.
@@ -155,7 +159,7 @@ class ReferenceEvidence:
             key=(hit.item,hit.encoding)
             needle=struct.pack("<Q",hit.address)
             for at in _positions(data,needle):
-                if (base+at)%8:continue
+                if not first<=base+at<last or (base+at)%8:continue
                 self.refs[key]+=1
                 if self.refs_reviewed[key]<REFERENCE_LIMIT:
                     self.refs_reviewed[key]+=1
