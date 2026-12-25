@@ -2,6 +2,14 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.42 — independent three/four-anchor spacing hypotheses
+
+A real two-weapon topology observation found two shared regions with inter-header distances 136 and 7,344 (divisible by both 136 and 144 for the latter). This is only a hypothesis. The fixed `record-lattice` diagnostic tests three or four explicitly known catalogue/level/familiarity triples in one bounded exact catalogue-order scale-100 header scan, then rechecks each original header and mapping. Same-region candidate groups are compared for both fixed spacing hypotheses, 136 and 144. Counts describe distinct supplied anchor labels and candidate multiplicity, not items. Distinguishes all-anchor groups from single-candidate-per-anchor and ambiguous groups, exact single-spacing adjacency, cap and oversized cohort exclusions, scan coverage and stability. No raw fields or absolute address, unknown item data, array root, inferred stride or ownership is exported.
+
+    Onibi.exe diagnostic-session --measurement record-lattice --offline --expected-build <sha256> --expected-size <bytes> --session-dir C:\Dev\Onibi\diagnostic-010 --record-a "A1B2|84|159" --record-b "C3D4|78|186" --record-c "E5F6|79|89" --record-d "1020|79|44"
+
+Use real currently displayed anchor values, not the fictional example. The exact CLI session path and packaged private synthetic fixture must pass before any live measurement. More independently observed anchors can corroborate a spacing hypothesis, but never by themselves establish complete inventory ownership.
+
 ## v0.1.41 — diagnostic session hotfix
 
 Register the fixed record-topology measurement in the session protocol allowlist. v0.1.40 rejected the new CLI session before measuring. A regression runs the complete CLI entry point against a private synthetic fixture and verifies manifest, result and closure; the packaged Windows self-test also runs the exact session protocol on synthetic data. No change to live candidate semantics or safety gates.
