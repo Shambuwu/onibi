@@ -34,7 +34,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.41"
+VERSION = "0.1.42"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -439,7 +439,16 @@ def reference_self_test(backend,full=False,locale=False,scaled=False):
                         manifest=json.loads((target/"session.json").read_text(encoding="utf-8"));aggregate=json.loads((target/"result-1.json").read_text(encoding="utf-8"))
                         if closure!={"status":"user-stopped","measurements":1} or manifest["measurement"]!="record-topology-header" or aggregate["status"]!="record-topology-observation" or aggregate["session"]!=manifest["session"] or aggregate["sequence"]!=1:
                             raise ProbeError("Topology session protocol mismatch")
-                    return {**result,"status":"pass","fixture":"synthetic-scaled-record-child","topology_fixture":top,"topology_session_protocol_verified":True}
+                    from lattice_observe import run_record_lattice
+                    lattice=run_record_lattice(FixtureBackend(),handle,(RecordSample("A1B2",123,234),RecordSample("C3D4",124,235),RecordSample("E5F6",125,236),RecordSample("1020",126,237)))
+                    if [x["all_anchor_cohorts"] for x in lattice["lattice_groups"]]!=[0,1] or any(x["rechecked"]!=1 for x in lattice["candidate_counts"]):
+                        raise ProbeError("Lattice synthetic fixture mismatch")
+                    with TemporaryDirectory() as temp:
+                        target=Path(temp)/"lattice-session"
+                        closure=run_session(target,lambda:lattice,VERSION,measurement="record-lattice-header",now=lambda:0,sleep=stop,report=lambda _:None)
+                        manifest=json.loads((target/"session.json").read_text(encoding="utf-8"));aggregate=json.loads((target/"result-1.json").read_text(encoding="utf-8"))
+                        if closure!={"status":"user-stopped","measurements":1} or manifest["measurement"]!="record-lattice-header" or aggregate["status"]!="record-lattice-observation" or aggregate["session"]!=manifest["session"] or aggregate["sequence"]!=1:raise ProbeError("Lattice session protocol mismatch")
+                    return {**result,"status":"pass","fixture":"synthetic-scaled-record-child","topology_fixture":top,"topology_session_protocol_verified":True,"lattice_fixture":lattice,"lattice_session_protocol_verified":True}
                 if locale:
                     from locale_key_observe import run_locale_key
                     result=run_locale_key(FixtureBackend(),handle,a,b)
@@ -476,7 +485,7 @@ def scaled_record_fixture_process():
     buf=C.create_string_buffer(12288)
     address=(C.addressof(buf)+4095)&~4095
     data=bytearray(8192)
-    for at,code,level,raw in ((4090,"A1B2",123,23499),(4234,"C3D4",124,23537)):
+    for at,code,level,raw in ((4090,"A1B2",123,23499),(4234,"C3D4",124,23537),(4378,"E5F6",125,23617),(4522,"1020",126,23755)):
         data[at:at+2]=bytes.fromhex(code)
         data[at+6:at+8]=struct.pack("<H",level)
         data[at+12:at+16]=struct.pack("<I",raw)
@@ -663,10 +672,12 @@ def main(argv=None) -> int:
     p.add_argument("--catalogue-code",action="append",help="Exact four-hex code for catalogue-inspect, up to 64")
     p.add_argument("--catalogue-order",choices=["catalogue","reversed","unknown"],help="Explicit byte order, default unknown")
     p.add_argument("--code-observations",help="Explicit same-revision manual code observation JSON")
-    p.add_argument("--measurement", choices=["reference","locale-key","scaled-record","record-topology"], help="Fixed user-selected diagnostic-session measurement")
+    p.add_argument("--measurement", choices=["reference","locale-key","scaled-record","record-topology","record-lattice"], help="Fixed user-selected diagnostic-session measurement")
     p.add_argument("--session-dir", help="Fresh absolute local diagnostic session directory")
     p.add_argument("--record-a", help="First catalogue hex|level|familiarity hypothesis")
     p.add_argument("--record-b", help="Second catalogue hex|level|familiarity hypothesis")
+    p.add_argument("--record-c",help="Third lattice anchor, catalogue hex|level|familiarity")
+    p.add_argument("--record-d",help="Optional fourth lattice anchor, catalogue hex|level|familiarity")
     p.add_argument("--diff-a", help="First sample name|level|familiarity|attack|base attack|break|block")
     p.add_argument("--diff-b", help="Second sample with same fields")
     p.add_argument("--offline", action="store_true", help="Confirm your game is offline singleplayer for anchor-observe")
@@ -723,6 +734,9 @@ def main(argv=None) -> int:
         if args.command not in ("gear-compare","companion-capture") or args.compare_slot is None or args.candidate_id is None:
             p.error("gear-compare requires --compare-slot and --candidate-id; optional pair for companion-capture")
     comparison=(Slot(args.compare_slot),args.candidate_id) if args.compare_slot is not None else None
+    if (args.record_c is not None or args.record_d is not None) and args.measurement!="record-lattice":
+        p.error("Third/fourth record only permitted for record-lattice")
+    if args.measurement=="record-lattice" and args.record_c is None:p.error("Record-lattice requires three or four known records")
     if args.measurement is not None and args.command!="diagnostic-session":
         p.error("--measurement requires diagnostic-session")
     if (args.command in ("diagnostic-session","familiarity-session")) != (args.session_dir is not None):
@@ -769,7 +783,8 @@ def main(argv=None) -> int:
             print(json.dumps({"version":VERSION,"status":"unavailable","reason":"Diagnostic session fixture failed"}))
             return 2
     if args.command in ("diagnostic-session","full-reference-observe","locale-key-observe"):
-        topology=args.measurement=="record-topology"
+        lattice=args.measurement=="record-lattice"
+        topology=args.measurement in ("record-topology","record-lattice")
         if not args.offline or any(v is None for v in (args.expected_build,args.expected_size)):
             p.error("Exact offline game build/size required")
         if topology:
@@ -788,14 +803,16 @@ def main(argv=None) -> int:
         from anchor_observe import AnchorError
         try:
             a,b=(None,None) if topology else (parse_sample(args.diff_a),parse_sample(args.diff_b))
-            preset="record-topology" if topology else "scaled-record" if scaled else "locale-key" if args.command=="locale-key-observe" or args.measurement=="locale-key" else "reference"
+            preset="record-lattice" if lattice else "record-topology" if topology else "scaled-record" if scaled else "locale-key" if args.command=="locale-key-observe" or args.measurement=="locale-key" else "reference"
             from record_observe import parse_record
             ra,rb=(parse_record(args.record_a),parse_record(args.record_b)) if scaled else (None,None)
+            rc=parse_record(args.record_c) if lattice else None
+            rd=parse_record(args.record_d) if lattice and args.record_d is not None else None
             with bind_game_full_reference(WinReadOnly(),a,b,args.expected_build,args.expected_size,
-                select_game=select_game,fingerprint_file=fingerprint_file,preset=preset,record_a=ra,record_b=rb,
+                select_game=select_game,fingerprint_file=fingerprint_file,preset=preset,record_a=ra,record_b=rb,record_c=rc,record_d=rd,
                 progress=lambda phase,n,total: print(f"{phase}: {n/1024**3:.2f} / {total/1024**3:.2f} GiB",file=sys.stderr,flush=True)) as measure:
                 if args.command=="diagnostic-session":
-                    result=run_session(Path(args.session_dir),measure,VERSION,measurement="record-topology-header" if topology else "scaled-record-header" if scaled else "locale-key-header" if preset=="locale-key" else "exact-name-reference",report=lambda msg:print(msg,flush=True))
+                    result=run_session(Path(args.session_dir),measure,VERSION,measurement="record-lattice-header" if lattice else "record-topology-header" if topology else "scaled-record-header" if scaled else "locale-key-header" if preset=="locale-key" else "exact-name-reference",report=lambda msg:print(msg,flush=True))
                     return 0 if result["status"] in ("completed","session-expired","user-stopped") else 2
                 print(json.dumps({"version":VERSION,**measure()}))
                 return 0
