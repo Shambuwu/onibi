@@ -51,6 +51,19 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(r["rechecked_catalogue_headers"],[1,1])
         self.assertEqual(r["same_region_serialized_stride_pairs"],1)
 
+    def test_canonical_region_recheck_not_page_suffix(self):
+        data=bytearray(8192)
+        for at,s in ((4090,A),(4234,B)):
+            data[at:at+2]=s.code
+            data[at+6:at+8]=struct.pack("<H",s.level)
+            data[at+12:at+16]=struct.pack("<I",s.familiarity)
+        b=Backend(bytes(data));whole=Region(BASE,8192,0x1000,0x04,0x20000)
+        b.regions=lambda handle:iter((whole,))
+        b.region_at=lambda handle,addr: whole if addr<BASE+4096 else Region(BASE+4096,4096,0x1000,0x04,0x20000)
+        r=run_record(b,0,A,B,budget=8192,now=lambda:0)
+        self.assertEqual(r["rechecked_catalogue_headers"],[1,1])
+        self.assertEqual(r["same_region_serialized_stride_pairs"],1)
+
     def test_reverse_is_separate_hypothesis(self):
         r=run_record(Backend(page(reversed_order=True)),0,A,B,budget=4096,now=lambda:0)
         self.assertEqual(r["rechecked_catalogue_headers"],[0,0])
