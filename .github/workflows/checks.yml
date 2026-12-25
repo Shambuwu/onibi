@@ -28,6 +28,9 @@ jobs:
         run: |
           python -m pip install pyinstaller==6.22.3
           python -m PyInstaller --onedir --console --noupx --name Onibi --noconfirm onibi.py
+          python dashboard.py --output dist/Onibi/dashboard.html
+          New-Item -ItemType Directory -Force dist/Onibi/mascot
+          Copy-Item mascot/mascot.html, mascot/demo.html dist/Onibi/mascot/
       - name: Run packaged native fixture
         if: runner.os == 'Windows'
         shell: pwsh
@@ -76,7 +79,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.7-win64
+          name: Onibi-0.1.8-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -96,9 +99,11 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.7-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.8-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
+          if (!(Test-Path (Join-Path $target 'dashboard.html'))) { throw 'Companion dashboard missing' }
+          if ((Get-FileHash (Join-Path $target 'dashboard.html')).Hash -ne (Get-FileHash dist/Onibi/dashboard.html).Hash) { throw 'Installed dashboard differs from tested package' }
           if (!(Test-Path (Join-Path $target 'mascot\demo.html'))) { throw 'Mascot preview missing' }
           if (!(Test-Path (Join-Path $target 'mascot\mascot.html'))) { throw 'Mascot asset missing' }
           & (Join-Path $target 'Onibi.exe') self-test
@@ -141,8 +146,8 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.7-Setup
-          path: release/Onibi-0.1.7-Setup.exe
+          name: Onibi-0.1.8-Setup
+          path: release/Onibi-0.1.8-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04
@@ -154,3 +159,4 @@ jobs:
       - run: python -m pip install playwright==1.56.0 Pillow==12.0.0
       - run: python -m playwright install --with-deps chromium
       - run: python mascot/test_mascot.py
+      - run: python dashboard_tests/browser.py
