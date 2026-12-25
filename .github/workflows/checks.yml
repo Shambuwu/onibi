@@ -64,6 +64,8 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $soulPlan.status -ne 'synthetic-soul-plan-demo' -or $soulPlan.plan.all_goals_estimated_met -ne $true -or $soulPlan.plan.selected_indices.Count -ne 2 -or $soulPlan.plan.selected_indices[0] -ne 1 -or $soulPlan.plan.batch.rows[0].required_exact -ne 2500 -or $soulPlan.live_verified -ne $false) { throw 'Soul Match planner demo failed' }
           $corePlan = & .\dist\Onibi\Onibi.exe core-plan-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $corePlan.status -ne 'synthetic-core-plan-demo' -or $corePlan.plan.all_goals_estimated_met -ne $true -or $corePlan.plan.proposed_cost_milli -ne 10000 -or $corePlan.plan.protected_other[0] -ne 'reserved' -or $corePlan.live_verified -ne $false) { throw 'Soul Core planner demo failed' }
+          $fusion = & .\dist\Onibi\Onibi.exe core-fusion-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $fusion.status -ne 'synthetic-core-fusion-demo' -or $fusion.fusion.status -ne 'observed-preview' -or $fusion.fusion.numeric_changes.rank.delta -ne 2 -or $fusion.fusion.performed -ne $false -or $fusion.live_verified -ne $false) { throw 'Soul Fusion preview demo failed' }
           $planner = & .\dist\Onibi\Onibi.exe planner-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $planner.status -ne 'synthetic-planner-demo' -or $planner.plan.candidate_tier.status -ne 'estimated-active' -or $planner.plan.changes.Count -ne 1 -or $planner.live_verified -ne $false -or $planner.read_bytes -ne 0) { throw 'Synthetic set planner demo invalid' }
           $loadout = & .\dist\Onibi\Onibi.exe loadout-demo | ConvertFrom-Json
@@ -183,7 +185,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.26-win64
+          name: Onibi-0.1.27-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -203,7 +205,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.26-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.27-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'dashboard.html'))) { throw 'Companion dashboard missing' }
@@ -239,6 +241,8 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $soulPlan.status -ne 'synthetic-soul-plan-demo' -or $soulPlan.plan.all_goals_estimated_met -ne $true -or $soulPlan.plan.selected_indices.Count -ne 2 -or $soulPlan.plan.selected_indices[0] -ne 1 -or $soulPlan.plan.batch.rows[0].required_exact -ne 2500 -or $soulPlan.live_verified -ne $false) { throw 'Soul Match planner demo failed' }
           $corePlan = & (Join-Path $target 'Onibi.exe') core-plan-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $corePlan.status -ne 'synthetic-core-plan-demo' -or $corePlan.plan.all_goals_estimated_met -ne $true -or $corePlan.plan.proposed_cost_milli -ne 10000 -or $corePlan.plan.protected_other[0] -ne 'reserved' -or $corePlan.live_verified -ne $false) { throw 'Soul Core planner demo failed' }
+          $fusion = & (Join-Path $target 'Onibi.exe') core-fusion-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $fusion.status -ne 'synthetic-core-fusion-demo' -or $fusion.fusion.status -ne 'observed-preview' -or $fusion.fusion.numeric_changes.rank.delta -ne 2 -or $fusion.fusion.performed -ne $false -or $fusion.live_verified -ne $false) { throw 'Soul Fusion preview demo failed' }
           $planner = & (Join-Path $target 'Onibi.exe') planner-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $planner.status -ne 'synthetic-planner-demo' -or $planner.plan.candidate_tier.status -ne 'estimated-active' -or $planner.plan.changes.Count -ne 1 -or $planner.live_verified -ne $false -or $planner.read_bytes -ne 0) { throw 'Synthetic set planner demo invalid' }
           $loadout = & (Join-Path $target 'Onibi.exe') loadout-demo | ConvertFrom-Json
@@ -354,8 +358,8 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.26-Setup
-          path: release/Onibi-0.1.26-Setup.exe
+          name: Onibi-0.1.27-Setup
+          path: release/Onibi-0.1.27-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04
