@@ -16,6 +16,7 @@ from remodel_preview import remodel_demo
 from forge_recipe import forge_demo
 from soul_match import soul_demo
 from soul_batch import batch_demo
+from soul_planner import planner_demo as soul_plan_demo
 from skill_plan import skill_demo
 from progression import progression_demo, GUIDES, Stage
 
@@ -231,6 +232,8 @@ def soul_panel(result: dict) -> str:
     inheritance=result["inheritance"]
     batch=batch_demo()
     batch_row=batch["rows"][0]
+    upgrade=soul_plan_demo()
+    upgrade_row=upgrade["batch"]["rows"][0]
     def pair(key):
         row=fields.get(key)
         return f'{obs_text(row["before"])} → {obs_text(row["after"])}' if row else "Unknown"
@@ -256,6 +259,11 @@ def soul_panel(result: dict) -> str:
       <li><span>Two individually affordable upgrades + reserve</span><strong id="soul-batch">{h(batch_row["required_exact"])} required / {h(batch_row["available"])} owned · short {h(batch_row["minimum_deficit"])}</strong></li>
     </ul>
     <p>Separate donors, no double spending. Future quotes and preservation are not guaranteed.</p>
+    <h3>Alternative donor plan</h3>
+    <ul class="requirements">
+      <li><span>Choose an alternative donor and keep the reserve</span><strong id="soul-plan">{sum(g["estimated_met"] for g in upgrade["goals"])} / {len(upgrade["goals"])} goals · {h(upgrade_row["required_exact"])} required</strong></li>
+    </ul>
+    <p>Example preview selection only. Inspect both donors and changed effects before actual upgrades.</p>
     <div class="note">A higher level does not make the trade worthwhile. Verify donor value and inheritance rules; no game operation was performed.</div>
     """
 
