@@ -16,9 +16,11 @@ class DashboardTests(unittest.TestCase):
         self.assertIn('id="agility">B', html)
         self.assertIn("DEMO ONLY", html)
         self.assertIn("Unverified", html)
+        self.assertIn("At least 2.5 over budget", html)
+        self.assertIn("≥7 / 15", html)
         self.assertIn("0 bytes", html)
         self.assertIn("connect-src 'none'", html)
-        self.assertIn("Three independent fictional examples", html)
+        self.assertIn("Four independent fictional examples", html)
         self.assertNotIn('src="http', html)
 
     def test_safe_text(self):
