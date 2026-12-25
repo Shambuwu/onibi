@@ -89,6 +89,8 @@ class DashboardBrowser(unittest.TestCase):
         self.assertEqual(p.locator("#soul-level").inner_text(),"12 → 15")
         self.assertIn("short 300",p.locator("#soul-costs").inner_text())
         self.assertIn("Removed text",p.locator("#soul-effects").inner_text())
+        self.assertIn("Declared result matches",p.locator("#soul-inheritance").inner_text())
+        self.assertIn("Example donor effect",p.locator("#soul-inheritance").inner_text())
         self.assert_pose("alert")
         p.get_by_role("button", name="Set planner").click()
         self.assert_pose("happy")
