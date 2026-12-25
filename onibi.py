@@ -1,4 +1,4 @@
-"""Onibi 0.1.16: offline build-advisor scaffold, not a game decoder."""
+"""Onibi 0.1.17: offline build-advisor scaffold, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -20,12 +20,13 @@ from character_profile import profile_template, read_profile_file, synthetic_pro
 from manual_inventory import manual_template, read_manual_file
 from loadout_budget import loadout_demo, manual_template as loadout_template, read_loadout_file
 from temper_preview import temper_demo, manual_template as temper_template, read_temper_file
+from remodel_preview import remodel_demo, manual_template as remodel_template, read_remodel_file
 from forge_recipe import forge_demo, manual_template as forge_template, read_forge_file
 from soul_match import soul_demo, manual_template as soul_template, read_soul_file
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.16"
+VERSION = "0.1.17"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -209,8 +210,10 @@ def self_test(backend) -> dict:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "companion-preview", "companion-self-test", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "companion-preview", "companion-self-test", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
+    p.add_argument("--remodel", help="Explicit local Remodel JSON file (remodel-check only)")
+    p.add_argument("--option", help="Declared Remodel option ID (remodel-template only)")
     p.add_argument("--forge", help="Explicit local Forge recipe JSON file (forge-check only)")
     p.add_argument("--recipe", help="Declared recipe ID (forge-template only)")
     p.add_argument("--variant", help="Declared material variant ID (forge-template only)")
@@ -231,8 +234,8 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     if args.fingerprint and args.command != "probe":
         p.error("--fingerprint requires probe")
-    if args.profile is not None and args.command not in ("gear-check", "gear-plan"):
-        p.error("--profile requires gear-check or gear-plan")
+    if args.profile is not None and args.command not in ("gear-check", "gear-plan", "remodel-check"):
+        p.error("--profile requires gear-check, gear-plan or remodel-check")
     if (args.command == "loadout-check") != (args.loadout is not None):
         p.error("--loadout is required for loadout-check only")
     if (args.command == "temper-check") != (args.temper is not None):
@@ -240,8 +243,15 @@ def main(argv=None) -> int:
     if args.command == "temper-template":
         if args.target is None or args.effect_index is None:
             p.error("temper-template requires --target and --effect-index")
+    elif args.command == "remodel-template":
+        if args.target is None or args.option is None or args.effect_index is not None:
+            p.error("remodel-template requires --target and --option")
     elif args.target is not None or args.effect_index is not None:
-        p.error("Target and effect index require temper-template")
+        p.error("Target and effect index require temper-template or remodel-template")
+    if args.option is not None and args.command!="remodel-template":
+        p.error("--option requires remodel-template")
+    if (args.command == "remodel-check") != (args.remodel is not None):
+        p.error("--remodel is required for remodel-check only")
     if (args.command == "forge-check") != (args.forge is not None):
         p.error("--forge is required for forge-check only")
     if args.command == "forge-template":
@@ -266,7 +276,7 @@ def main(argv=None) -> int:
             p.error("gear-plan requires --set-kind, --set-id and --pieces")
     elif any(value is not None for value in target_args):
         p.error("Set goal options require gear-plan")
-    if (args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-template", "soul-check", "forge-template", "forge-check")) != (args.input_file is not None):
+    if (args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-template", "soul-check", "forge-template", "forge-check", "remodel-template", "remodel-check")) != (args.input_file is not None):
         p.error("Manual input commands require one local inventory file; other commands accept none")
     if args.command in ("companion-preview", "companion-self-test"):
         from companion_window import launch_companion, CompanionError
@@ -279,6 +289,9 @@ def main(argv=None) -> int:
             return 2
     if args.command == "inventory-template":
         print(json.dumps(manual_template().to_dict(), indent=2))
+        return 0
+    if args.command == "remodel-demo":
+        print(json.dumps({"version": VERSION, "status": "synthetic-remodel-demo", "live_verified": False, "read_bytes": 0, "remodel": remodel_demo()}))
         return 0
     if args.command == "forge-demo":
         print(json.dumps({"version": VERSION, "status": "synthetic-forge-demo", "live_verified": False, "read_bytes": 0, "forge": forge_demo()}))
@@ -315,9 +328,17 @@ def main(argv=None) -> int:
                           "live_verified": False, "read_bytes": 0,
                           "profile": profile.to_dict(), "gear": analyze_gear(snapshot, profile=profile)}))
         return 0
-    if args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-template", "soul-check", "forge-template", "forge-check"):
+    if args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-template", "soul-check", "forge-template", "forge-check", "remodel-template", "remodel-check"):
         try:
             snapshot = read_manual_file(Path(args.input_file))
+            if args.command == "remodel-template":
+                print(json.dumps(remodel_template(snapshot,args.target,args.option).to_dict(),indent=2))
+                return 0
+            if args.command == "remodel-check":
+                profile=read_profile_file(Path(args.profile)) if args.profile is not None else None
+                result=read_remodel_file(Path(args.remodel)).evaluate(snapshot,profile)
+                print(json.dumps({"version":VERSION,"status":"manual-remodel-check","live_verified":False,"read_bytes":0,"remodel":result}))
+                return 0
             if args.command == "forge-template":
                 print(json.dumps(forge_template(snapshot,args.recipe,args.variant).to_dict(),indent=2))
                 return 0
