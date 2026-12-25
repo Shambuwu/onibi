@@ -182,7 +182,7 @@ def progress_panel(result: dict) -> str:
     <h2>{h(current_title)}</h2>
     <p>{h(result["goal"] or "Verify the current stage before giving a definitive next step.")}</p>
     <h3>Next actions for this example</h3><ol class="road-actions">{actions}</ol>
-    <div class="note" id="next-stage">{h(result["next_action"])}</div>
+    <div class="note" id="next-stage">{h(result["next_action"])}<br>{h(result["access_note"] or "")}</div>
     <h3>Explore the full roadmap</h3><p>These are stage goals, not proof of your unlocks.</p>
     <div class="roadmap">{"".join(rows)}</div>
     """
