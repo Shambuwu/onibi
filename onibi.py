@@ -1,0 +1,181 @@
+"""Onibi 0.1.0: Windows read-only acquisition preflight, not a game decoder."""
+from __future__ import annotations
+
+import argparse
+import ctypes as C
+from ctypes import wintypes as W
+import json
+import os
+import subprocess
+import sys
+from contextlib import contextmanager
+from pathlib import PureWindowsPath
+from typing import Iterator
+
+VERSION = "0.1.0"
+GAME = "nioh2.exe"
+MAX_READ = 4096
+PROCESS_VM_READ = 0x0010
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+ACCESS = PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION
+TH32CS_SNAPPROCESS = 0x00000002
+ERROR_NO_MORE_FILES = 18
+FIXTURE = b"ONIBI-fixture-v1\x00\x19\x00\x00\x00"
+
+class ProbeError(RuntimeError):
+    pass
+
+
+def require_windows() -> None:
+    if sys.platform != "win32" or C.sizeof(C.c_void_p) != 8:
+        raise ProbeError("64-bit Windows with 64-bit Python is required")
+
+
+def select_game(processes: list[tuple[int, str]]) -> int:
+    matches = sorted({pid for pid, name in processes if name.casefold() == GAME and pid > 0})
+    if not matches:
+        raise ProbeError("Nioh 2 is not running")
+    if len(matches) != 1:
+        raise ProbeError("Multiple Nioh 2 processes found; close extra instances")
+    return matches[0]
+
+
+def check_read(address: int, length: int) -> None:
+    if type(address) != int or type(length) != int:
+        raise ProbeError("Invalid address or read length")
+    limit = (1 << (C.sizeof(C.c_void_p) * 8)) - 1
+    if address <= 0 or not 1 <= length <= MAX_READ or address > limit - (length - 1):
+        raise ProbeError("Read outside allowed bounds")
+
+
+class PROCESSENTRY32W(C.Structure):
+    _fields_ = [("dwSize", W.DWORD), ("cntUsage", W.DWORD), ("th32ProcessID", W.DWORD),
+                ("th32DefaultHeapID", C.c_size_t), ("th32ModuleID", W.DWORD),
+                ("cntThreads", W.DWORD), ("th32ParentProcessID", W.DWORD),
+                ("pcPriClassBase", W.LONG), ("dwFlags", W.DWORD), ("szExeFile", W.WCHAR * 260)]
+
+
+class WinReadOnly:
+    def __init__(self) -> None:
+        require_windows()
+        self.k = C.WinDLL("kernel32", use_last_error=True)
+        self._bind("CreateToolhelp32Snapshot", [W.DWORD, W.DWORD], W.HANDLE)
+        self._bind("Process32FirstW", [W.HANDLE, C.POINTER(PROCESSENTRY32W)], W.BOOL)
+        self._bind("Process32NextW", [W.HANDLE, C.POINTER(PROCESSENTRY32W)], W.BOOL)
+        self._bind("OpenProcess", [W.DWORD, W.BOOL, W.DWORD], W.HANDLE)
+        self._bind("CloseHandle", [W.HANDLE], W.BOOL)
+        self._bind("QueryFullProcessImageNameW", [W.HANDLE, W.DWORD, W.LPWSTR, C.POINTER(W.DWORD)], W.BOOL)
+        self._bind("ReadProcessMemory", [W.HANDLE, C.c_void_p, C.c_void_p, C.c_size_t, C.POINTER(C.c_size_t)], W.BOOL)
+
+    def _bind(self, name, args, result):
+        f = getattr(self.k, name)
+        f.argtypes, f.restype = args, result
+
+    @staticmethod
+    def error(operation):
+        return ProbeError(f"{operation} failed (Windows error {C.get_last_error()}); stopping without escalating privileges")
+
+    def processes(self) -> list[tuple[int, str]]:
+        handle = self.k.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        if handle in (None, C.c_void_p(-1).value):
+            raise self.error("Process snapshot")
+        try:
+            entry = PROCESSENTRY32W()
+            entry.dwSize = C.sizeof(entry)
+            result = []
+            ok = self.k.Process32FirstW(handle, C.byref(entry))
+            while ok:
+                result.append((int(entry.th32ProcessID), entry.szExeFile))
+                ok = self.k.Process32NextW(handle, C.byref(entry))
+            if C.get_last_error() != ERROR_NO_MORE_FILES:
+                raise self.error("Process enumeration")
+            return result
+        finally:
+            self.k.CloseHandle(handle)
+
+    @contextmanager
+    def open(self, pid) -> Iterator[int]:
+        handle = self.k.OpenProcess(ACCESS, False, pid)
+        if not handle:
+            raise self.error("OpenProcess")
+        try:
+            yield handle
+        finally:
+            self.k.CloseHandle(handle)
+
+    def image_name(self, handle) -> str:
+        size = W.DWORD(32768)
+        buf = C.create_unicode_buffer(size.value)
+        if not self.k.QueryFullProcessImageNameW(handle, 0, buf, C.byref(size)):
+            raise self.error("Executable identity query")
+        return PureWindowsPath(buf.value).name
+
+    def read_exact(self, handle, address: int, length: int) -> bytes:
+        check_read(address, length)
+        buf = C.create_string_buffer(length)
+        actual = C.c_size_t()
+        if not self.k.ReadProcessMemory(handle, C.c_void_p(address), buf, length, C.byref(actual)):
+            raise self.error("ReadProcessMemory")
+        if actual.value != length:
+            raise ProbeError("Partial read; discarding observation")
+        return buf.raw
+
+
+def probe_game(backend) -> dict:
+    """Open exact game identity only. No addresses are known or read yet."""
+    pid = select_game(backend.processes())
+    with backend.open(pid) as handle:
+        if backend.image_name(handle).casefold() != GAME:
+            raise ProbeError("Target changed; stopping")
+        return {"status": "access-ready", "game": GAME, "inventory": "unverified", "read_bytes": 0}
+
+
+def fixture_process() -> None:
+    buf = C.create_string_buffer(FIXTURE)
+    print(json.dumps({"address": C.addressof(buf), "length": len(FIXTURE)}), flush=True)
+    sys.stdin.readline()
+
+
+def self_test(backend) -> dict:
+    child = subprocess.Popen([sys.executable, os.path.abspath(__file__), "_fixture"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        raw = child.stdout.readline()
+        if not raw:
+            raise ProbeError("Fixture process failed")
+        fixture = json.loads(raw)
+        with backend.open(child.pid) as handle:
+            result = backend.read_exact(handle, fixture["address"], fixture["length"])
+            if result != FIXTURE:
+                raise ProbeError("Synthetic cross-process bytes did not match")
+        return {"status": "pass", "read_bytes": len(FIXTURE), "fixture": "synthetic-child-process"}
+    finally:
+        if child.stdin:
+            child.stdin.close()
+        try:
+            child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+        if child.stdout:
+            child.stdout.close()
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("command", choices=["probe", "self-test", "_fixture"])
+    args = p.parse_args(argv)
+    if args.command == "_fixture":
+        fixture_process()
+        return 0
+    try:
+        backend = WinReadOnly()
+        result = probe_game(backend) if args.command == "probe" else self_test(backend)
+        print(json.dumps({"version": VERSION, **result}))
+        return 0
+    except (ProbeError, OSError, ValueError) as e:
+        print(json.dumps({"version": VERSION, "status": "unavailable", "reason": str(e)}))
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
