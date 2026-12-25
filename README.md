@@ -2,6 +2,10 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.41 — diagnostic session hotfix
+
+Register the fixed record-topology measurement in the session protocol allowlist. v0.1.40 rejected the new CLI session before measuring. A regression runs the complete CLI entry point against a private synthetic fixture and verifies manifest, result and closure; the packaged Windows self-test also runs the exact session protocol on synthetic data. No change to live candidate semantics or safety gates.
+
 ## v0.1.40 — two known header topology
 
 Two independently controlled live familiarity tests supported the same provisional catalogue-order item ID, visible level and scale-100 familiarity header in three candidate locations each. This does **not** establish three owned items, an inventory root or list stride. The new narrower `record-topology` diagnostic accepts only two current exact known provisional catalogue codes, visible levels and familiarity values:

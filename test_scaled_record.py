@@ -130,3 +130,25 @@ class TopologyTests(unittest.TestCase):
         with self.assertRaises(AnchorError):
             with bind_game_full_reference(b,A,B,"a"*64,1,select_game=lambda p:7,fingerprint_file=fp,preset="record-topology",record_a=RA,record_b=RB) as m:pass
         with self.assertRaises(AnchorError):run_record_topology(b,None,RA,RecordSample("B2A1",124,235))
+
+    def test_exact_topology_cli_session_writes_actual_aggregate(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import onibi
+        import diagnostic_session
+        real_session=diagnostic_session.run_session
+        def stop_after_first(_):raise KeyboardInterrupt
+        def run(*a,**kw):
+            kw.update(now=lambda:0,sleep=stop_after_first,report=lambda _:None)
+            return real_session(*a,**kw)
+        with tempfile.TemporaryDirectory() as tmp:
+            target=Path(tmp)/"test-topology"
+            with patch.object(onibi,"WinReadOnly",return_value=Backend()),patch.object(onibi,"select_game",return_value=7),patch.object(onibi,"fingerprint_file",return_value={"executable_sha256":"a"*64,"executable_size":1}),patch.object(diagnostic_session,"run_session",side_effect=run):
+                result=onibi.main(["diagnostic-session","--measurement","record-topology","--offline","--expected-build","a"*64,"--expected-size","1","--record-a","A1B2|123|234","--record-b","C3D4|124|235","--session-dir",str(target)])
+            self.assertEqual(result,0)
+            session=json.loads((target/"session.json").read_text());data=json.loads((target/"result-1.json").read_text());closed=json.loads((target/"closed.json").read_text())
+            self.assertEqual(session["measurement"],"record-topology-header")
+            self.assertEqual(data["status"],"record-topology-observation");self.assertEqual(data["session"],session["session"]);self.assertEqual(data["sequence"],1)
+            self.assertEqual(closed["session"],session["session"]);self.assertEqual(closed["measurements"],1);self.assertEqual(closed["status"],"user-stopped")
+            self.assertEqual(data["record_recheck"]["topology"]["groups"][1]["relative_distance_rows"],[{"distance_bytes":144,"pairs":1}]);self.assertFalse(data["live_layout_verified"])
