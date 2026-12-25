@@ -37,6 +37,8 @@ jobs:
         run: |
           python companion_smoke.py .\dist\Onibi\Onibi.exe
           if ($LASTEXITCODE -ne 0) { throw "Packaged floating companion failed" }
+          $anchor = & .\dist\Onibi\Onibi.exe anchor-self-test | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $anchor.status -ne "pass" -or $anchor.fixture -ne "synthetic-anchor-child" -or $anchor.counts.u32_five_value_windows -ne 1 -or $anchor.live_layout_verified -ne $false) { throw "Packaged anchor self-test failed" }
           & .\dist\Onibi\Onibi.exe self-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $demo = & .\dist\Onibi\Onibi.exe inventory-demo | ConvertFrom-Json
@@ -60,8 +62,20 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $soul.status -ne 'synthetic-soul-demo' -or $soul.soul.status -ne 'declared-preview' -or $soul.soul.affordability -ne 'insufficient' -or $soul.soul.costs[0].deficit -ne 300 -or $soul.soul.effects.removed[0] -ne 'Example useful effect' -or $soul.soul.preservation -ne 'review-changes' -or $soul.soul.inheritance.status -ne 'declared-result-matches' -or $soul.soul.inheritance.expected_removed[0] -ne 'Example useful effect' -or $null -ne $soul.soul.recommendation -or $soul.live_verified -ne $false -or $soul.read_bytes -ne 0) { throw 'Soul Match demo invalid' }
           $forge = & .\dist\Onibi\Onibi.exe forge-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $forge.status -ne 'synthetic-forge-demo' -or $forge.forge.single_attempt.status -ne 'affordable' -or $forge.forge.batch.status -ne 'insufficient' -or $forge.forge.batch.rows[0].minimum_deficit -ne 200 -or $null -ne $forge.forge.roll_probability -or $null -ne $forge.forge.recommendation -or $forge.live_verified -ne $false -or $forge.read_bytes -ne 0) { throw 'Forge demo invalid' }
+          $remodel = & .\dist\Onibi\Onibi.exe remodel-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $remodel.status -ne 'synthetic-remodel-demo' -or $remodel.remodel.weapon.attack.delta -ne 8 -or $remodel.remodel.armor.defense.delta -ne 20 -or $remodel.remodel.armor.requirements.after.status -ne 'below-minimum' -or $null -ne $remodel.remodel.weapon.recommendation -or $remodel.live_verified -ne $false -or $remodel.read_bytes -ne 0) { throw 'Remodel demo invalid' }
           & .\dist\Onibi\Onibi.exe inventory-template | Set-Content -Encoding utf8 $manualPath
           if ($LASTEXITCODE -ne 0) { throw 'Manual template failed' }
+          $remodelPath = Join-Path $env:RUNNER_TEMP 'onibi-remodel-fixture.json'
+          & .\dist\Onibi\Onibi.exe remodel-template $manualPath --target base --option example | Set-Content -Encoding utf8 $remodelPath
+          if ($LASTEXITCODE -ne 0) { throw 'Remodel template failed' }
+          $manualRemodel = & .\dist\Onibi\Onibi.exe remodel-check $manualPath --remodel $remodelPath | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $manualRemodel.status -ne 'manual-remodel-check' -or $manualRemodel.remodel.reason -ne 'inventory_not_complete' -or $manualRemodel.live_verified -ne $false) { throw 'Manual Remodel check invalid' }
+          $staleRemodel = Get-Content -Raw $remodelPath | ConvertFrom-Json
+          $staleRemodel.revision = 999
+          $staleRemodel | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $remodelPath
+          & .\dist\Onibi\Onibi.exe remodel-check $manualPath --remodel $remodelPath
+          if ($LASTEXITCODE -ne 2) { throw 'Stale Remodel data accepted' }
           $forgePath = Join-Path $env:RUNNER_TEMP 'onibi-forge-fixture.json'
           & .\dist\Onibi\Onibi.exe forge-template $manualPath --recipe example --variant selected | Set-Content -Encoding utf8 $forgePath
           if ($LASTEXITCODE -ne 0) { throw 'Forge template failed' }
@@ -153,7 +167,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.16-win64
+          name: Onibi-0.1.17-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -173,7 +187,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.16-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.17-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'dashboard.html'))) { throw 'Companion dashboard missing' }
@@ -182,6 +196,8 @@ jobs:
           if (!(Test-Path (Join-Path $target 'mascot\mascot.html'))) { throw 'Mascot asset missing' }
           python companion_smoke.py (Join-Path $target 'Onibi.exe')
           if ($LASTEXITCODE -ne 0) { throw 'Installed floating companion failed' }
+          $anchor = & (Join-Path $target 'Onibi.exe') anchor-self-test | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $anchor.status -ne 'pass' -or $anchor.fixture -ne 'synthetic-anchor-child' -or $anchor.counts.u32_five_value_windows -ne 1 -or $anchor.live_layout_verified -ne $false) { throw 'Installed anchor self-test failed' }
           & (Join-Path $target 'Onibi.exe') self-test
           if ($LASTEXITCODE -ne 0) { throw 'Installed fixture test failed' }
           $demo = & (Join-Path $target 'Onibi.exe') inventory-demo | ConvertFrom-Json
@@ -205,8 +221,20 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $soul.status -ne 'synthetic-soul-demo' -or $soul.soul.status -ne 'declared-preview' -or $soul.soul.affordability -ne 'insufficient' -or $soul.soul.costs[0].deficit -ne 300 -or $soul.soul.effects.removed[0] -ne 'Example useful effect' -or $soul.soul.preservation -ne 'review-changes' -or $soul.soul.inheritance.status -ne 'declared-result-matches' -or $soul.soul.inheritance.expected_removed[0] -ne 'Example useful effect' -or $null -ne $soul.soul.recommendation -or $soul.live_verified -ne $false -or $soul.read_bytes -ne 0) { throw 'Soul Match demo invalid' }
           $forge = & (Join-Path $target 'Onibi.exe') forge-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $forge.status -ne 'synthetic-forge-demo' -or $forge.forge.single_attempt.status -ne 'affordable' -or $forge.forge.batch.status -ne 'insufficient' -or $forge.forge.batch.rows[0].minimum_deficit -ne 200 -or $null -ne $forge.forge.roll_probability -or $null -ne $forge.forge.recommendation -or $forge.live_verified -ne $false -or $forge.read_bytes -ne 0) { throw 'Forge demo invalid' }
+          $remodel = & (Join-Path $target 'Onibi.exe') remodel-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $remodel.status -ne 'synthetic-remodel-demo' -or $remodel.remodel.weapon.attack.delta -ne 8 -or $remodel.remodel.armor.defense.delta -ne 20 -or $remodel.remodel.armor.requirements.after.status -ne 'below-minimum' -or $null -ne $remodel.remodel.weapon.recommendation -or $remodel.live_verified -ne $false -or $remodel.read_bytes -ne 0) { throw 'Remodel demo invalid' }
           & (Join-Path $target 'Onibi.exe') inventory-template | Set-Content -Encoding utf8 $manualPath
           if ($LASTEXITCODE -ne 0) { throw 'Manual template failed' }
+          $remodelPath = Join-Path $env:RUNNER_TEMP 'onibi-remodel-fixture.json'
+          & (Join-Path $target 'Onibi.exe') remodel-template $manualPath --target base --option example | Set-Content -Encoding utf8 $remodelPath
+          if ($LASTEXITCODE -ne 0) { throw 'Remodel template failed' }
+          $manualRemodel = & (Join-Path $target 'Onibi.exe') remodel-check $manualPath --remodel $remodelPath | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $manualRemodel.status -ne 'manual-remodel-check' -or $manualRemodel.remodel.reason -ne 'inventory_not_complete' -or $manualRemodel.live_verified -ne $false) { throw 'Manual Remodel check invalid' }
+          $staleRemodel = Get-Content -Raw $remodelPath | ConvertFrom-Json
+          $staleRemodel.revision = 999
+          $staleRemodel | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $remodelPath
+          & (Join-Path $target 'Onibi.exe') remodel-check $manualPath --remodel $remodelPath
+          if ($LASTEXITCODE -ne 2) { throw 'Stale Remodel data accepted' }
           $forgePath = Join-Path $env:RUNNER_TEMP 'onibi-forge-fixture.json'
           & (Join-Path $target 'Onibi.exe') forge-template $manualPath --recipe example --variant selected | Set-Content -Encoding utf8 $forgePath
           if ($LASTEXITCODE -ne 0) { throw 'Forge template failed' }
@@ -294,8 +322,8 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.16-Setup
-          path: release/Onibi-0.1.16-Setup.exe
+          name: Onibi-0.1.17-Setup
+          path: release/Onibi-0.1.17-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04

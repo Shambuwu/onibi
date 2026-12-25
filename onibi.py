@@ -1,4 +1,4 @@
-"""Onibi 0.1.16: offline build-advisor scaffold, not a game decoder."""
+"""Onibi 0.1.17: offline build-advisor scaffold, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -20,17 +20,19 @@ from character_profile import profile_template, read_profile_file, synthetic_pro
 from manual_inventory import manual_template, read_manual_file
 from loadout_budget import loadout_demo, manual_template as loadout_template, read_loadout_file
 from temper_preview import temper_demo, manual_template as temper_template, read_temper_file
+from remodel_preview import remodel_demo, manual_template as remodel_template, read_remodel_file
 from forge_recipe import forge_demo, manual_template as forge_template, read_forge_file
 from soul_match import soul_demo, manual_template as soul_template, read_soul_file
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.16"
+VERSION = "0.1.17"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
 PROCESS_VM_READ = 0x0010
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+PROCESS_QUERY_INFORMATION = 0x0400
 ACCESS = PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION
 TH32CS_SNAPPROCESS = 0x00000002
 ERROR_NO_MORE_FILES = 18
@@ -69,6 +71,13 @@ class PROCESSENTRY32W(C.Structure):
                 ("pcPriClassBase", W.LONG), ("dwFlags", W.DWORD), ("szExeFile", W.WCHAR * 260)]
 
 
+class MEMORY_BASIC_INFORMATION64(C.Structure):
+    _fields_ = [("base", C.c_uint64), ("allocation_base", C.c_uint64),
+                ("allocation_protect", C.c_uint32), ("alignment1", C.c_uint32),
+                ("region_size", C.c_uint64), ("state", C.c_uint32),
+                ("protect", C.c_uint32), ("kind", C.c_uint32), ("alignment2", C.c_uint32)]
+
+
 class WinReadOnly:
     def __init__(self) -> None:
         require_windows()
@@ -79,6 +88,7 @@ class WinReadOnly:
         self._bind("OpenProcess", [W.DWORD, W.BOOL, W.DWORD], W.HANDLE)
         self._bind("CloseHandle", [W.HANDLE], W.BOOL)
         self._bind("QueryFullProcessImageNameW", [W.HANDLE, W.DWORD, W.LPWSTR, C.POINTER(W.DWORD)], W.BOOL)
+        self._bind("VirtualQueryEx", [W.HANDLE, C.c_void_p, C.POINTER(MEMORY_BASIC_INFORMATION64), C.c_size_t], C.c_size_t)
         self._bind("ReadProcessMemory", [W.HANDLE, C.c_void_p, C.c_void_p, C.c_size_t, C.POINTER(C.c_size_t)], W.BOOL)
 
     def _bind(self, name, args, result):
@@ -108,8 +118,9 @@ class WinReadOnly:
             self.k.CloseHandle(handle)
 
     @contextmanager
-    def open(self, pid) -> Iterator[int]:
-        handle = self.k.OpenProcess(ACCESS, False, pid)
+    def open(self, pid, *, query_regions=False) -> Iterator[int]:
+        mask = (PROCESS_VM_READ | PROCESS_QUERY_INFORMATION) if query_regions else ACCESS
+        handle = self.k.OpenProcess(mask, False, pid)
         if not handle:
             raise self.error("OpenProcess")
         try:
@@ -126,6 +137,24 @@ class WinReadOnly:
 
     def image_name(self, handle) -> str:
         return PureWindowsPath(self.image_path(handle)).name
+
+    def regions(self, handle):
+        from anchor_observe import Region, MAX_REGION_QUERIES
+        address=0
+        for _ in range(MAX_REGION_QUERIES):
+            info=MEMORY_BASIC_INFORMATION64()
+            size=self.k.VirtualQueryEx(handle,C.c_void_p(address),C.byref(info),C.sizeof(info))
+            if not size:
+                if C.get_last_error()==87:  # ERROR_INVALID_PARAMETER: end of accessible address space
+                    return
+                raise self.error("VirtualQueryEx")
+            if size!=C.sizeof(info) or not info.region_size or info.base<address:
+                raise ProbeError("Invalid queried region; stopping")
+            yield Region(info.base,info.region_size,info.state,info.protect,info.kind)
+            address=info.base+info.region_size
+            if address>=2**64:
+                return
+        raise ProbeError("Region query budget exhausted")
 
     def read_exact(self, handle, address: int, length: int) -> bytes:
         check_read(address, length)
@@ -207,10 +236,65 @@ def self_test(backend) -> dict:
             child.stdout.close()
 
 
+def anchor_fixture_process() -> None:
+    import struct
+    buf = C.create_string_buffer(512)
+    data=b"Example Fists"+b"\x00"*(64-len(b"Example Fists"))+struct.pack("<5I",123,234,345,456,567)
+    C.memmove(buf,data,len(data))
+    print(json.dumps({"address":C.addressof(buf),"length":512}),flush=True)
+    sys.stdin.readline()
+
+
+def anchor_self_test(backend):
+    from anchor_observe import Anchors, Matcher
+    command=[sys.executable,"_anchor_fixture"] if getattr(sys,"frozen",False) else [sys.executable,os.path.abspath(__file__),"_anchor_fixture"]
+    child=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    try:
+        line=child.stdout.readline()
+        if not line:
+            raise ProbeError("Anchor fixture failed")
+        fixture=json.loads(line)
+        with backend.open(child.pid,query_regions=True) as handle:
+            addr=fixture["address"]
+            # Query region containing our fixture directly, no game scan.
+            info=MEMORY_BASIC_INFORMATION64()
+            size=backend.k.VirtualQueryEx(handle,C.c_void_p(addr),C.byref(info),C.sizeof(info))
+            if size!=C.sizeof(info) or not info.base<=addr<info.base+info.region_size:
+                raise ProbeError("Fixture region query failed")
+            data=backend.read_exact(handle,addr,fixture["length"])
+            matcher=Matcher(Anchors("Example Fists",123,234,345,456,567))
+            matcher.observe_page(data)
+            report=matcher.report()
+            if report["counts"]["u32_five_value_windows"]!=1 or report["counts"]["name_utf8"]!=1:
+                raise ProbeError("Fixture observation mismatch")
+            return {"status":"pass","fixture":"synthetic-anchor-child","read_bytes":512,"live_layout_verified":False,**report}
+    finally:
+        if child.stdin:
+            child.stdin.close()
+        try:
+            child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            child.kill();child.wait()
+        if child.stdout:
+            child.stdout.close()
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "companion-preview", "companion-self-test", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
+    p.add_argument("--offline", action="store_true", help="Confirm your game is offline singleplayer for anchor-observe")
+    p.add_argument("--expected-build")
+    p.add_argument("--expected-size", type=int)
+    p.add_argument("--anchor-name")
+    p.add_argument("--anchor-level", type=int)
+    p.add_argument("--anchor-familiarity", type=int)
+    p.add_argument("--anchor-base-attack", type=int)
+    p.add_argument("--anchor-break", type=int)
+    p.add_argument("--anchor-block", type=int)
+    p.add_argument("--segment", type=int)
+    p.add_argument("--remodel", help="Explicit local Remodel JSON file (remodel-check only)")
+    p.add_argument("--option", help="Declared Remodel option ID (remodel-template only)")
     p.add_argument("--forge", help="Explicit local Forge recipe JSON file (forge-check only)")
     p.add_argument("--recipe", help="Declared recipe ID (forge-template only)")
     p.add_argument("--variant", help="Declared material variant ID (forge-template only)")
@@ -229,10 +313,34 @@ def main(argv=None) -> int:
     p.add_argument("--pieces", type=int)
     p.add_argument("--fingerprint", action="store_true", help="For probe only: SHA-256 executable identity, no file content or path output")
     args = p.parse_args(argv)
+    anchor_args=(args.expected_build,args.expected_size,args.anchor_name,args.anchor_level,args.anchor_familiarity,
+                 args.anchor_base_attack,args.anchor_break,args.anchor_block)
+    if args.command=="anchor-observe":
+        if not args.offline or any(v is None for v in anchor_args):
+            p.error("anchor-observe requires --offline, exact fingerprint/size and all six displayed anchors")
+    elif args.offline or any(v is not None for v in anchor_args) or args.segment is not None:
+        p.error("Anchor options require anchor-observe")
+    if args.command=="_anchor_fixture":
+        anchor_fixture_process()
+        return 0
+    if args.command in ("anchor-observe","anchor-self-test"):
+        from anchor_observe import Anchors, AnchorError, observe_game
+        try:
+            if args.command=="anchor-self-test":
+                result=anchor_self_test(WinReadOnly())
+            else:
+                anchors=Anchors(args.anchor_name,args.anchor_level,args.anchor_familiarity,args.anchor_base_attack,args.anchor_break,args.anchor_block)
+                result=observe_game(WinReadOnly(),anchors,args.expected_build,args.expected_size,args.segment or 0,
+                                    select_game=select_game,fingerprint_file=fingerprint_file)
+            print(json.dumps({"version":VERSION,**result}))
+            return 0
+        except (AnchorError,ProbeError,ValueError,OSError) as exc:
+            print(json.dumps({"version":VERSION,"status":"unavailable","reason":str(exc) if not isinstance(exc,OSError) else "Local access error","inventory":"unverified"}))
+            return 2
     if args.fingerprint and args.command != "probe":
         p.error("--fingerprint requires probe")
-    if args.profile is not None and args.command not in ("gear-check", "gear-plan"):
-        p.error("--profile requires gear-check or gear-plan")
+    if args.profile is not None and args.command not in ("gear-check", "gear-plan", "remodel-check"):
+        p.error("--profile requires gear-check, gear-plan or remodel-check")
     if (args.command == "loadout-check") != (args.loadout is not None):
         p.error("--loadout is required for loadout-check only")
     if (args.command == "temper-check") != (args.temper is not None):
@@ -240,8 +348,15 @@ def main(argv=None) -> int:
     if args.command == "temper-template":
         if args.target is None or args.effect_index is None:
             p.error("temper-template requires --target and --effect-index")
+    elif args.command == "remodel-template":
+        if args.target is None or args.option is None or args.effect_index is not None:
+            p.error("remodel-template requires --target and --option")
     elif args.target is not None or args.effect_index is not None:
-        p.error("Target and effect index require temper-template")
+        p.error("Target and effect index require temper-template or remodel-template")
+    if args.option is not None and args.command!="remodel-template":
+        p.error("--option requires remodel-template")
+    if (args.command == "remodel-check") != (args.remodel is not None):
+        p.error("--remodel is required for remodel-check only")
     if (args.command == "forge-check") != (args.forge is not None):
         p.error("--forge is required for forge-check only")
     if args.command == "forge-template":
@@ -266,7 +381,7 @@ def main(argv=None) -> int:
             p.error("gear-plan requires --set-kind, --set-id and --pieces")
     elif any(value is not None for value in target_args):
         p.error("Set goal options require gear-plan")
-    if (args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-template", "soul-check", "forge-template", "forge-check")) != (args.input_file is not None):
+    if (args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-template", "soul-check", "forge-template", "forge-check", "remodel-template", "remodel-check")) != (args.input_file is not None):
         p.error("Manual input commands require one local inventory file; other commands accept none")
     if args.command in ("companion-preview", "companion-self-test"):
         from companion_window import launch_companion, CompanionError
@@ -279,6 +394,9 @@ def main(argv=None) -> int:
             return 2
     if args.command == "inventory-template":
         print(json.dumps(manual_template().to_dict(), indent=2))
+        return 0
+    if args.command == "remodel-demo":
+        print(json.dumps({"version": VERSION, "status": "synthetic-remodel-demo", "live_verified": False, "read_bytes": 0, "remodel": remodel_demo()}))
         return 0
     if args.command == "forge-demo":
         print(json.dumps({"version": VERSION, "status": "synthetic-forge-demo", "live_verified": False, "read_bytes": 0, "forge": forge_demo()}))
@@ -315,9 +433,17 @@ def main(argv=None) -> int:
                           "live_verified": False, "read_bytes": 0,
                           "profile": profile.to_dict(), "gear": analyze_gear(snapshot, profile=profile)}))
         return 0
-    if args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-template", "soul-check", "forge-template", "forge-check"):
+    if args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-template", "soul-check", "forge-template", "forge-check", "remodel-template", "remodel-check"):
         try:
             snapshot = read_manual_file(Path(args.input_file))
+            if args.command == "remodel-template":
+                print(json.dumps(remodel_template(snapshot,args.target,args.option).to_dict(),indent=2))
+                return 0
+            if args.command == "remodel-check":
+                profile=read_profile_file(Path(args.profile)) if args.profile is not None else None
+                result=read_remodel_file(Path(args.remodel)).evaluate(snapshot,profile)
+                print(json.dumps({"version":VERSION,"status":"manual-remodel-check","live_verified":False,"read_bytes":0,"remodel":result}))
+                return 0
             if args.command == "forge-template":
                 print(json.dumps(forge_template(snapshot,args.recipe,args.variant).to_dict(),indent=2))
                 return 0

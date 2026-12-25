@@ -101,6 +101,13 @@ def item_effect_check(snapshot: Snapshot, item: Item, profile: CharacterProfile)
     profile.assert_bound_to(snapshot)
     if not snapshot.ready_for_comparison or item not in snapshot.items:
         raise InventoryError("Expected owned item in a complete snapshot")
+    return declared_effect_check(item, profile)
+
+
+def declared_effect_check(item: Item, profile: CharacterProfile) -> dict:
+    """Compare declared minima; caller must verify capture binding and projection identity."""
+    if not isinstance(item,Item) or not isinstance(profile,CharacterProfile):
+        raise InventoryError("Expected normalized item and profile")
     req = item.effect_requirements
     results = []
     state = RequirementState.UNKNOWN

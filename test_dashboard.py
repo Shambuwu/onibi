@@ -32,9 +32,12 @@ class DashboardTests(unittest.TestCase):
         self.assertIn('id="forge-single">Affordable',html)
         self.assertIn('id="forge-batch">Insufficient',html)
         self.assertIn("Short 200",html)
+        self.assertIn('id="remodel-attack">100 → 108',html)
+        self.assertIn('id="remodel-defense">100 → 120',html)
+        self.assertIn("2 points short",html)
         self.assertIn("0 bytes", html)
         self.assertIn("connect-src 'none'", html)
-        self.assertIn("Nine independent fictional examples", html)
+        self.assertIn("Ten independent fictional examples", html)
         self.assertNotIn('src="http', html)
 
     def test_safe_text(self):
