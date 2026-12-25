@@ -60,7 +60,34 @@ class Observation(Generic[T]):
         value = self.value
         if isinstance(value, tuple):
             value = list(value)
+        elif isinstance(value, StrEnum):
+            value = value.value
         return {"state": self.state.value, "value": value}
+
+
+class Attribute(StrEnum):
+    CONSTITUTION = "constitution"
+    HEART = "heart"
+    COURAGE = "courage"
+    STAMINA = "stamina"
+    STRENGTH = "strength"
+    SKILL = "skill"
+    DEXTERITY = "dexterity"
+    MAGIC = "magic"
+
+
+@dataclass(frozen=True)
+class StatRequirement:
+    attribute: Attribute
+    minimum: int
+
+    def __post_init__(self):
+        if not isinstance(self.attribute, Attribute):
+            raise InventoryError("Invalid requirement attribute")
+        _nonnegative(self.minimum)
+
+    def to_dict(self):
+        return {"attribute": self.attribute.value, "minimum": self.minimum}
 
 
 class Kind(StrEnum):
@@ -139,6 +166,7 @@ class Item:
     weight_milli: Observation[int]
     effects: Observation[tuple[str, ...]]
     locked: Observation[bool] = Observation.missing()
+    effect_requirements: Observation[tuple[StatRequirement, ...]] = Observation.missing()
 
     def __post_init__(self):
         _id(self.instance_id)
@@ -158,12 +186,27 @@ class Item:
             if type(value) is not bool:
                 raise InventoryError("Invalid observed lock status")
         _check_obs(self.locked, boolean_check)
+        def requirement_check(value):
+            if not isinstance(value, tuple) or len(value) > len(Attribute):
+                raise InventoryError("Invalid item effect requirement list")
+            seen = set()
+            for req in value:
+                if not isinstance(req, StatRequirement) or req.attribute in seen:
+                    raise InventoryError("Invalid or duplicate effect requirement")
+                seen.add(req.attribute)
+        _check_obs(self.effect_requirements, requirement_check)
 
     def to_dict(self):
-        return {"instance_id": self.instance_id, **{
+        result = {"instance_id": self.instance_id, **{
             f.name: getattr(self, f.name).to_dict()
-            for f in fields(self) if f.name != "instance_id"
+            for f in fields(self) if f.name not in ("instance_id", "effect_requirements")
         }}
+        result["effect_requirements"] = {
+            "state": self.effect_requirements.state.value,
+            "value": [req.to_dict() for req in self.effect_requirements.value]
+                     if self.effect_requirements.known else None,
+        }
+        return result
 
 
 @dataclass(frozen=True)
