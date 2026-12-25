@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+*.log
+snapshots/
+private/
+dist/
+build/
