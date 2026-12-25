@@ -37,8 +37,12 @@ jobs:
           $demo = & .\dist\Onibi\Onibi.exe inventory-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $demo.status -ne 'synthetic-demo' -or $demo.inventory.source -ne 'synthetic' -or $demo.read_bytes -ne 0 -or $demo.inventory.schema_version -ne 1 -or @($demo.inventory.equipped.PSObject.Properties).Count -ne 11) { throw 'Synthetic inventory demo invalid' }
           $manualPath = Join-Path $env:RUNNER_TEMP 'onibi-manual-fixture.json'
+          $gear = & .\dist\Onibi\Onibi.exe gear-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $gear.status -ne 'synthetic-gear-demo' -or $gear.live_verified -ne $false -or $gear.read_bytes -ne 0 -or $gear.gear.tiers[0].status -ne 'estimated-active' -or $gear.gear.agility.grade -ne 'B' -or $gear.gear.full_legality -ne 'unknown') { throw 'Synthetic gear demo invalid' }
           & .\dist\Onibi\Onibi.exe inventory-template | Set-Content -Encoding utf8 $manualPath
           if ($LASTEXITCODE -ne 0) { throw 'Manual template failed' }
+          $partialGear = & .\dist\Onibi\Onibi.exe gear-check $manualPath | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $partialGear.status -ne 'manual-gear-check' -or $partialGear.gear.slot_check -ne 'unknown' -or $null -ne $partialGear.gear.set_counts -or $partialGear.live_verified -ne $false) { throw 'Partial gear check did not withhold comparison' }
           $manual = & .\dist\Onibi\Onibi.exe inventory-import $manualPath | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $manual.status -ne 'manual-import' -or $manual.live_verified -ne $false -or $manual.read_bytes -ne 0 -or $manual.inventory.coverage -ne 'partial') { throw 'Manual import fixture failed' }
           Set-Content -Encoding utf8 $manualPath '{"source":"live"}'
@@ -58,7 +62,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.4-win64
+          name: Onibi-0.1.5-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -78,7 +82,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.4-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.5-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'mascot\demo.html'))) { throw 'Mascot preview missing' }
@@ -88,8 +92,12 @@ jobs:
           $demo = & (Join-Path $target 'Onibi.exe') inventory-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $demo.status -ne 'synthetic-demo' -or $demo.inventory.source -ne 'synthetic' -or $demo.read_bytes -ne 0 -or $demo.inventory.schema_version -ne 1 -or @($demo.inventory.equipped.PSObject.Properties).Count -ne 11) { throw 'Synthetic inventory demo invalid' }
           $manualPath = Join-Path $env:RUNNER_TEMP 'onibi-manual-fixture.json'
+          $gear = & (Join-Path $target 'Onibi.exe') gear-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $gear.status -ne 'synthetic-gear-demo' -or $gear.live_verified -ne $false -or $gear.read_bytes -ne 0 -or $gear.gear.tiers[0].status -ne 'estimated-active' -or $gear.gear.agility.grade -ne 'B' -or $gear.gear.full_legality -ne 'unknown') { throw 'Synthetic gear demo invalid' }
           & (Join-Path $target 'Onibi.exe') inventory-template | Set-Content -Encoding utf8 $manualPath
           if ($LASTEXITCODE -ne 0) { throw 'Manual template failed' }
+          $partialGear = & (Join-Path $target 'Onibi.exe') gear-check $manualPath | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $partialGear.status -ne 'manual-gear-check' -or $partialGear.gear.slot_check -ne 'unknown' -or $null -ne $partialGear.gear.set_counts -or $partialGear.live_verified -ne $false) { throw 'Partial gear check did not withhold comparison' }
           $manual = & (Join-Path $target 'Onibi.exe') inventory-import $manualPath | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $manual.status -ne 'manual-import' -or $manual.live_verified -ne $false -or $manual.read_bytes -ne 0 -or $manual.inventory.coverage -ne 'partial') { throw 'Manual import fixture failed' }
           Set-Content -Encoding utf8 $manualPath '{"source":"live"}'
@@ -105,8 +113,8 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.4-Setup
-          path: release/Onibi-0.1.4-Setup.exe
+          name: Onibi-0.1.5-Setup
+          path: release/Onibi-0.1.5-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04
