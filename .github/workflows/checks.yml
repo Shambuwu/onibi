@@ -40,7 +40,7 @@ jobs:
           $full = & .\dist\Onibi\Onibi.exe full-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $full.status -ne "pass" -or $full.fixture -ne "synthetic-full-child" -or $full.scan.coverage_complete -ne $true -or $full.shared_six_value_profile_count -lt 1 -or $full.live_layout_verified -ne $false) { throw "Packaged full self-test failed" }
           $record = & .\dist\Onibi\Onibi.exe record-self-test | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $record.status -ne "pass" -or $record.fixture -ne "synthetic-record-child" -or $record.same_region_serialized_stride_pairs -ne 1 -or $record.live_layout_verified -ne $false) { throw "Packaged record self-test failed" }
+          if ($LASTEXITCODE -ne 0 -or $record.status -ne "pass" -or $record.fixture -ne "synthetic-record-child" -or $record.same_region_serialized_stride_pairs -ne 1 -or $record.live_layout_verified -ne $false) { throw ("Packaged record self-test failed: " + ($record | ConvertTo-Json -Compress -Depth 10)) }
           $ref = & .\dist\Onibi\Onibi.exe reference-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $ref.status -ne "pass" -or $ref.fixture -ne "synthetic-reference-child" -or $ref.shared_pair_profile_count -lt 1 -or $ref.live_layout_verified -ne $false) { throw "Packaged reference self-test failed" }
           $diff = & .\dist\Onibi\Onibi.exe diff-self-test | ConvertFrom-Json
@@ -209,7 +209,7 @@ jobs:
           $full = & (Join-Path $target 'Onibi.exe') full-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $full.status -ne 'pass' -or $full.fixture -ne 'synthetic-full-child' -or $full.scan.coverage_complete -ne $true -or $full.shared_six_value_profile_count -lt 1 -or $full.live_layout_verified -ne $false) { throw 'Installed full self-test failed' }
           $record = & (Join-Path $target 'Onibi.exe') record-self-test | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $record.status -ne 'pass' -or $record.fixture -ne 'synthetic-record-child' -or $record.same_region_serialized_stride_pairs -ne 1 -or $record.live_layout_verified -ne $false) { throw 'Installed record self-test failed' }
+          if ($LASTEXITCODE -ne 0 -or $record.status -ne 'pass' -or $record.fixture -ne 'synthetic-record-child' -or $record.same_region_serialized_stride_pairs -ne 1 -or $record.live_layout_verified -ne $false) { throw ('Installed record self-test failed: ' + ($record | ConvertTo-Json -Compress -Depth 10)) }
           $ref = & (Join-Path $target 'Onibi.exe') reference-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $ref.status -ne 'pass' -or $ref.fixture -ne 'synthetic-reference-child' -or $ref.shared_pair_profile_count -lt 1 -or $ref.live_layout_verified -ne $false) { throw 'Installed reference self-test failed' }
           $diff = & (Join-Path $target 'Onibi.exe') diff-self-test | ConvertFrom-Json

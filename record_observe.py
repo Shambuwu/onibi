@@ -64,7 +64,7 @@ class Evidence:
         self.exact=[[],[]]
         self.profile_limit_skips=[0,0]
 
-    def page(self,base,data,*,first=None,last=None):
+    def page(self,base,data,*,first=None,last=None,region=None):
         first=base if first is None else first
         last=base+len(data) if last is None else last
         for i,sample in enumerate(self.samples):
@@ -83,7 +83,7 @@ class Evidence:
                         if data[at+SERIALIZED_LEVEL:at+SERIALIZED_LEVEL+2]==level and data[at+SERIALIZED_FAMILIARITY:at+SERIALIZED_FAMILIARITY+4]==fam:
                             self.counts[key+("packed",)]+=1
                             if orientation=="catalogue" and len(self.exact[i])<MAX_RETAINED:
-                                self.exact[i].append(base+at)
+                                self.exact[i].append((base+at,region))
                     # Only corroborate unambiguous exact stable level and
                     # familiarity values; do not infer other nearby fields.
                     lo=max(0,at-RADIUS);hi=min(len(data),at+RADIUS+4)
@@ -117,8 +117,13 @@ class Evidence:
         verified=[[],[]]
         stale=[0,0]
         for i,s in enumerate(self.samples):
-            for address in self.exact[i]:
-                r=backend.region_at(handle,address)
+            for address,initial_region in self.exact[i]:
+                # VirtualQueryEx may describe only the suffix starting at the
+                # queried page. Re-query the initial scan region base to keep
+                # same-region stride evidence independent of page boundaries.
+                r=backend.region_at(handle,initial_region.base if initial_region is not None else address)
+                if initial_region is not None and r!=initial_region:
+                    stale[i]+=1;continue
                 if not isinstance(r,Region) or not is_eligible(r) or not r.base<=address or address+16>r.base+r.size:
                     stale[i]+=1;continue
                 data=backend.read_exact(handle,address,16)
@@ -180,12 +185,12 @@ def run_record(backend,handle,a,b,*,budget=MAX_BYTES,seconds=MAX_SECONDS,now=tim
             # Retain exactly enough left context and process each ID start
             # once; do not carry across even adjacent allocation regions.
             cutoff=max(next_anchor,end-OVERLAP)
-            evidence.page(origin,combined,first=next_anchor,last=cutoff)
+            evidence.page(origin,combined,first=next_anchor,last=cutoff,region=r)
             next_anchor=cutoff
             tail=combined[-2*OVERLAP:]
             read+=n;off+=n
         if tail:
-            evidence.page(r.base+off-len(tail),tail,first=next_anchor,last=r.base+off)
+            evidence.page(r.base+off-len(tail),tail,first=next_anchor,last=r.base+off,region=r)
         if stop=="time-budget":break
         if read>=budget:
             stop="byte-budget";break

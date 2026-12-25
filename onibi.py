@@ -395,14 +395,15 @@ def reference_self_test(backend):
 
 def record_fixture_process():
     import struct
-    buf=C.create_string_buffer(4096)
+    buf=C.create_string_buffer(8192)
+    address=(C.addressof(buf)+4095)&~4095
     data=bytearray(4096)
     for at,code,level,fam in ((128,"A1B2",123,234),(272,"C3D4",124,235)):
         data[at:at+2]=bytes.fromhex(code)
         data[at+6:at+8]=struct.pack("<H",level)
         data[at+12:at+16]=struct.pack("<I",fam)
-    C.memmove(buf,bytes(data),len(data))
-    print(json.dumps({"address":C.addressof(buf),"length":len(data)}),flush=True)
+    C.memmove(address,bytes(data),len(data))
+    print(json.dumps({"address":address,"length":len(data)}),flush=True)
     sys.stdin.readline()
 
 
@@ -418,7 +419,10 @@ def record_self_test(backend):
         with backend.open(child.pid,query_regions=True) as handle:
             addr=fixture["address"]
             ev=Evidence(RecordSample("A1B2",123,234),RecordSample("C3D4",124,235))
-            ev.page(addr,backend.read_exact(handle,addr,fixture["length"]))
+            region=backend.region_at(handle,addr)
+            if not region.eligible or addr+fixture["length"]>region.base+region.size:
+                raise ProbeError("Unexpected record fixture allocation")
+            ev.page(addr,backend.read_exact(handle,addr,fixture["length"]),region=region)
             check=ev.verify_exact(backend,handle)
             out=ev.report()
             if check["rechecked_catalogue_headers"]!=[1,1] or check["same_region_serialized_stride_pairs"]!=1:
@@ -438,7 +442,8 @@ def record_self_test(backend):
 
 def full_fixture_process():
     import struct
-    buf=C.create_string_buffer(8192)
+    buf=C.create_string_buffer(12288)
+    address=(C.addressof(buf)+4095)&~4095
     data=bytearray(8192)
     for at, code, vals, name_at, name in ((4090, "A1B2", (123,234,345,456,567,678), 1024, "Synthetic Alpha"), (4234, "C3D4", (124,235,346,457,568,679), 6000, "Synthetic Bravo")):
         data[at:at+2]=bytes.fromhex(code)
@@ -448,8 +453,8 @@ def full_fixture_process():
             data[at+off:at+off+2]=struct.pack("<H",val)
         encoded=name.encode("utf-16-le")
         data[name_at:name_at+len(encoded)]=encoded
-    C.memmove(buf,bytes(data),len(data))
-    print(json.dumps({"address":C.addressof(buf),"length":len(data)}),flush=True)
+    C.memmove(address,bytes(data),len(data))
+    print(json.dumps({"address":address,"length":len(data)}),flush=True)
     sys.stdin.readline()
 
 
