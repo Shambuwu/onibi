@@ -7,6 +7,8 @@ from pathlib import Path
 import shutil
 import sys
 import urllib.request
+import urllib.error
+import time
 import re
 
 ALLOWED_BINARIES = {
@@ -33,11 +35,21 @@ def prune_and_check(root):
         elif p.suffix.casefold() in (".dll",".pyd",".exe") and p.name.casefold() not in ALLOWED_BINARIES:
             raise ValueError(f"Unreviewed bundled binary: {p.name}")
 
-def fetch_notice(url,path):
-    with urllib.request.urlopen(url,timeout=25) as response:
-        if not response.url.startswith("https://raw.githubusercontent.com/"):
-            raise ValueError("Unexpected notice source")
-        data=response.read(512*1024+1)
+def fetch_notice(url,path,*,open_url=urllib.request.urlopen,sleep=time.sleep):
+    # Raw GitHub may briefly return 429/503. Keep the exact pinned source;
+    # bounded retry for transient failures only, never use a weaker fallback.
+    for i in range(3):
+        try:
+            with open_url(url,timeout=25) as response:
+                if not response.url.startswith("https://raw.githubusercontent.com/"):
+                    raise ValueError("Unexpected notice source")
+                data=response.read(512*1024+1)
+            break
+        except urllib.error.HTTPError as exc:
+            if i==2 or exc.code not in (429,500,502,503,504):raise
+        except (urllib.error.URLError,TimeoutError):
+            if i==2:raise
+        sleep(2*(i+1))
     if not 100<=len(data)<=512*1024:
         raise ValueError("Invalid license notice length")
     Path(path).write_bytes(data)
