@@ -19,3 +19,20 @@ class PackageTests(unittest.TestCase):
         self.assertTrue(system_runtime("MSVCP140.dll"))
         self.assertFalse(system_runtime("libcrypto-3.dll"))
         self.assertFalse(system_runtime("api-ms-win-data.txt"))
+
+    def test_notice_retry_transient_only(self):
+        from prepare_public_package import fetch_notice
+        from urllib.error import HTTPError
+        from io import BytesIO
+        url="https://raw.githubusercontent.com/example/license"
+        calls=[];waits=[]
+        class Response(BytesIO): pass
+        def fetch(u,timeout):
+            calls.append(u)
+            if len(calls)<3:raise HTTPError(u,503,"temporary",None,None)
+            obj=Response(b"license "*30);obj.url=url;return obj
+        with TemporaryDirectory() as d:
+            p=Path(d)/"license.txt"
+            fetch_notice(url,p,open_url=fetch,sleep=waits.append)
+            self.assertEqual(p.read_bytes(),b"license "*30)
+            self.assertEqual(calls,[url]*3);self.assertEqual(waits,[2,4])
