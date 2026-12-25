@@ -37,6 +37,8 @@ jobs:
         run: |
           python companion_smoke.py .\dist\Onibi\Onibi.exe
           if ($LASTEXITCODE -ne 0) { throw "Packaged floating companion failed" }
+          $anchor = & .\dist\Onibi\Onibi.exe anchor-self-test | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $anchor.status -ne "pass" -or $anchor.fixture -ne "synthetic-anchor-child" -or $anchor.counts.u32_five_value_windows -ne 1 -or $anchor.live_layout_verified -ne $false) { throw "Packaged anchor self-test failed" }
           & .\dist\Onibi\Onibi.exe self-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $demo = & .\dist\Onibi\Onibi.exe inventory-demo | ConvertFrom-Json
@@ -194,6 +196,8 @@ jobs:
           if (!(Test-Path (Join-Path $target 'mascot\mascot.html'))) { throw 'Mascot asset missing' }
           python companion_smoke.py (Join-Path $target 'Onibi.exe')
           if ($LASTEXITCODE -ne 0) { throw 'Installed floating companion failed' }
+          $anchor = & (Join-Path $target 'Onibi.exe') anchor-self-test | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $anchor.status -ne 'pass' -or $anchor.fixture -ne 'synthetic-anchor-child' -or $anchor.counts.u32_five_value_windows -ne 1 -or $anchor.live_layout_verified -ne $false) { throw 'Installed anchor self-test failed' }
           & (Join-Path $target 'Onibi.exe') self-test
           if ($LASTEXITCODE -ne 0) { throw 'Installed fixture test failed' }
           $demo = & (Join-Path $target 'Onibi.exe') inventory-demo | ConvertFrom-Json
