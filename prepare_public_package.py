@@ -10,6 +10,7 @@ import urllib.request
 import urllib.error
 import time
 import re
+import hashlib
 
 ALLOWED_BINARIES = {
     "onibi.exe", "python312.dll", "libcrypto-3.dll", "libffi-8.dll",
@@ -54,6 +55,14 @@ def fetch_notice(url,path,*,open_url=urllib.request.urlopen,sleep=time.sleep):
         raise ValueError("Invalid license notice length")
     Path(path).write_bytes(data)
 
+def verified_notice(src,dst,digest):
+    data=Path(src).read_bytes()
+    if hashlib.sha256(data).hexdigest()!=digest:
+        raise ValueError("Pinned notice digest mismatch")
+    Path(dst).write_bytes(data)
+
+NOTICE_DIR=Path(__file__).resolve().parent/"third_party_notices"
+
 def prepare(root):
     root=Path(root)
     prune_and_check(root)
@@ -65,8 +74,12 @@ def prepare(root):
         raise ValueError("Installed CPython license missing")
     shutil.copyfile(install_license,notices/"CPython-Windows-LICENSE.txt")
     version=".".join(map(str,sys.version_info[:3]))
-    fetch_notice(f"https://raw.githubusercontent.com/python/cpython/v{version}/Doc/license.rst",
-                 notices/"CPython-incorporated-licenses.rst")
+    if version=="3.12.10":
+        verified_notice(NOTICE_DIR/"CPython-3.12.10.rst",notices/"CPython-incorporated-licenses.rst",
+                        "341832873fd316a37927e79385093fbbfd40a467428480835fe435a80cadf4e5")
+    else:
+        fetch_notice(f"https://raw.githubusercontent.com/python/cpython/v{version}/Doc/license.rst",
+                     notices/"CPython-incorporated-licenses.rst")
     # Keep the distribution-specific Tcl/Tk notices if installed. If Tcl's
     # license was omitted by the binary distribution, use the exact upstream
     # Tcl release's license text, not an assumed copy of the Tk license.
@@ -82,6 +95,9 @@ def prepare(root):
     tcl_notice=Path(tcl.eval("info library"))/"license.terms"
     if tcl_notice.is_file():
         shutil.copyfile(tcl_notice,notices/"Tcl-license.terms")
+    elif hashlib.sha256((root/"_internal"/"tcl86t.dll").read_bytes()).hexdigest()=="b894e0c9a7d2b56f9f202de5044221cfc0938cbd9ffaca6b6793bba486e28081":
+        verified_notice(NOTICE_DIR/"Tcl-license.terms",notices/"Tcl-license.terms",
+                        "c0a69a2bfd757361ec7e6143973b103c90409316b49e9c88db26ad6388e79f16")
     else:
         tag="core-"+tcl_version.replace(".","-")
         fetch_notice(f"https://raw.githubusercontent.com/tcltk/tcl/{tag}/license.terms",
