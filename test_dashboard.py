@@ -24,9 +24,12 @@ class DashboardTests(unittest.TestCase):
         self.assertIn('id="road-depths"',html)
         self.assertIn('id="skill-route">Declared route found',html)
         self.assertIn("Assigned unlearned",html)
+        self.assertIn('id="soul-level">12 → 15',html)
+        self.assertIn("short 300",html)
+        self.assertIn("Removed text",html)
         self.assertIn("0 bytes", html)
         self.assertIn("connect-src 'none'", html)
-        self.assertIn("Seven independent fictional examples", html)
+        self.assertIn("Eight independent fictional examples", html)
         self.assertNotIn('src="http', html)
 
     def test_safe_text(self):
