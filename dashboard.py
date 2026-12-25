@@ -1,0 +1,192 @@
+"""Generate an offline, explicitly synthetic companion dashboard from real demo outputs."""
+from __future__ import annotations
+
+import argparse
+from html import escape
+from pathlib import Path
+
+from character_profile import synthetic_profile_demo
+from gear_planner import planner_demo
+from gear_rules import analyze_gear, gear_demo
+from onibi import VERSION
+
+
+def h(value) -> str:
+    return escape(str(value), quote=True)
+
+
+def obs_text(observation: dict) -> str:
+    return h(observation["value"]) if observation["state"] == "observed" else "Unknown"
+
+
+def range_text(bounds) -> str:
+    return h(bounds[0]) if bounds[0] == bounds[1] else f"{h(bounds[0])}–{h(bounds[1])}"
+
+
+def fixture_name(instance: str) -> str:
+    return h(instance.removeprefix("fixture-").replace("-", " ").capitalize())
+
+
+def planner_panel(plan: dict) -> str:
+    current, candidate = plan["current_tier"], plan["candidate_tier"]
+    goal = plan["target"]["required"]
+    changes = plan["changes"]
+    if candidate is None or current is None:
+        return '<h2>Plan withheld</h2><p>No complete comparable inventory.</p>'
+    rows = "".join(
+        f'<li><span class="slot">{h(change["slot"].replace("_", " ").title())}</span>'
+        f'<span>{fixture_name(change["from"])}</span><b aria-label="to">→</b>'
+        f'<strong>{fixture_name(change["to"])}</strong></li>'
+        for change in changes
+    ) or '<li>No changes needed for the tested objective.</li>'
+    status = "Estimated goal reached" if candidate["status"] == "estimated-active" else (
+        "Estimated goal not reached" if candidate["status"] == "estimated-inactive" else "Goal uncertain")
+    coverage = "Structural search complete" if plan["search_complete"] else "Budget-limited; best tested candidate only"
+    return f'''
+    <p class="eyebrow">01 / SET GOAL · FICTIONAL LOADOUT</p>
+    <h2>{status}</h2>
+    <p>Example set · target {h(goal)} effective pieces. Hold every currently empty slot empty.</p>
+    <div class="metrics">
+      <div class="metric"><label>Current</label><strong id="current-tier">{range_text(current["effective_pieces"])} / {h(goal)}</strong><small>Estimated effective pieces</small></div>
+      <div class="metric good"><label>Proposed</label><strong id="candidate-tier">{range_text(candidate["effective_pieces"])} / {h(goal)}</strong><small>{range_text(candidate["physical_pieces"])} physical pieces + {range_text(candidate["reduction"])} reduction</small></div>
+      <div class="metric"><label>Changes</label><strong id="swap-count">{len(changes)}</strong><small>Owned instances only</small></div>
+    </div>
+    <h3>Proposed equipment change</h3><ul class="changes">{rows}</ul>
+    <div class="note"><strong>{h(coverage)}</strong> · {h(plan["nodes"])} candidate checks. This is a structure-only preview, not a damage ranking or confirmed set activation.</div>
+    '''
+
+
+def character_panel(profile: dict, gear: dict) -> str:
+    attrs = "".join(f'<div class="stat"><label>{h(name.title())}</label><strong>{obs_text(obs)}</strong></div>'
+                    for name, obs in profile["attributes"].items())
+    reqs = []
+    for item in gear["effect_requirements"] or []:
+        for req in item["requirements"]:
+            text = ("Met" if req["status"] == "met" else
+                    f'{h(req["points_short"])} points short' if req["status"] == "below-minimum" else "Unknown")
+            reqs.append(f'<li><span>{h(req["attribute"].title())} minimum {h(req["minimum"])}</span>'
+                        f'<span>Observed {obs_text(req["observed"])}</span><strong>{text}</strong></li>')
+    return f'''
+    <p class="eyebrow">02 / ATTRIBUTES · SEPARATE FICTIONAL CHARACTER</p>
+    <h2>Check requirements before equipping</h2>
+    <p>Only values declared in this fixture are known. Missing values are not zero.</p>
+    <div class="stats">{attrs}</div>
+    <h3>Declared effect requirements</h3><ul class="requirements">{"".join(reqs) or "<li>Unknown requirements</li>"}</ul>
+    <div class="note">A point deficit may prevent effects from activating. It does not prove that the item cannot be equipped.</div>
+    '''
+
+
+def gear_panel(gear: dict) -> str:
+    agility = gear["agility"]
+    tier = gear["tiers"][0]
+    total = agility["total_weight_milli"]["value"]
+    capacity = agility["capacity_milli"]["value"]
+    weight = f'{100*total/capacity:g}%' if total is not None and capacity else "Unknown"
+    return f'''
+    <p class="eyebrow">03 / GEAR · SEPARATE FICTIONAL CONFIGURATION</p>
+    <h2>Understand your equipment</h2>
+    <p>Examples of supplied weight/capacity and known set pieces.</p>
+    <div class="metrics">
+      <div class="metric"><label>Weight ratio</label><strong id="weight-ratio">{h(weight)}</strong><small>Supplied values, not calculated from items</small></div>
+      <div class="metric good"><label>Agility estimate</label><strong id="agility">{h(agility["grade"] or "Unknown")}</strong><small>Community-derived thresholds</small></div>
+      <div class="metric"><label>Effective set pieces</label><strong>{range_text(tier["effective_pieces"])}</strong><small>{range_text(tier["physical_pieces"])} physical + {range_text(tier["reduction"])} reduction</small></div>
+    </div>
+    <h3>What still needs verification</h3>
+    <ul class="requirements"><li><span>Slot compatibility</span><strong>{h(gear["slot_check"])}</strong></li>
+    <li><span>Complete equip legality</span><strong>Unknown</strong></li>
+    <li><span>Damage, active effects and live game parity</span><strong>Unknown</strong></li></ul>
+    <div class="note">Weight and tier estimates are provisional. Display rounding near thresholds may change the result.</div>
+    '''
+
+
+CSS = """
+:root{color-scheme:dark;--ink:#131416;--panel:#1d2123;--line:#393934;--gold:#e4b97b;--cream:#f3e8d7;--muted:#c0b9ac;--teal:#b2e0d1;--amber:#f5c780}
+*{box-sizing:border-box}html{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#141719;color:var(--cream)}
+body{margin:0;background:radial-gradient(ellipse at 82% 1%,#3e2a24 0,transparent 45%),linear-gradient(150deg,#141719,#1d2020 70%,#151616);min-height:100vh}
+main{max-width:1180px;margin:auto;padding:30px clamp(16px,4vw,48px) 25px}
+header{display:flex;align-items:center;justify-content:space-between;gap:15px;border-bottom:1px solid #aa865158;padding-bottom:18px}
+.brand{font-family:Georgia,serif;font-size:clamp(34px,6vw,48px);font-weight:normal;letter-spacing:.08em;margin:0;color:#f5d6a5}
+.brand small{display:block;font:600 10px system-ui;letter-spacing:.22em;text-transform:uppercase;color:var(--muted)}
+.status{border:1px solid #ba8f56;color:var(--amber);background:#342919;border-radius:4px;padding:8px 12px;font-size:12px;font-weight:700;letter-spacing:.06em;text-align:center}
+.notice{display:flex;gap:10px;align-items:baseline;color:#e3c9a6;font-size:14px;padding:14px 0 18px}.notice b{color:var(--gold)}
+.layout{display:grid;grid-template-columns: minmax(0,1.8fr) minmax(250px,1fr);gap:18px;align-items:start}
+.card,.side{background:linear-gradient(154deg,#252827,#1c1f20);border:1px solid var(--line);box-shadow:0 12px 30px #0004;border-radius:9px}
+nav{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:10px}
+button{color:var(--muted);background:transparent;border:1px solid transparent;border-radius:5px;padding:10px 14px;font:600 13px system-ui;cursor:pointer}
+button[aria-pressed=true]{color:var(--cream);background:#483b2d;border-color:#a7804c}button:hover{color:var(--cream);background:#ffffff0b}
+button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.panel{padding:clamp(18px,3vw,30px)}[hidden]{display:none!important}.eyebrow{font-size:10px;font-weight:800;letter-spacing:.11em;color:var(--gold);margin:0 0 10px}h2{font-family:Georgia,serif;font-size:clamp(23px,3vw,33px);font-weight:400;margin:0 0 9px}h3{font-size:15px;font-weight:600;letter-spacing:.035em;margin:25px 0 10px}p{line-height:1.55;color:var(--muted);margin:0 0 16px}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:24px}.metric,.stat{display:flex;flex-direction:column;justify-content:space-between;gap:7px;min-width:0;background:#171b1c;border:1px solid #43413b;border-radius:6px;padding:14px 12px}
+.metric label,.stat label{font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}.metric strong{font:400 clamp(22px,3.8vw,32px) Georgia,serif;color:#f1ddba}.metric.good strong{color:var(--teal)}small{font-size:11px;color:var(--muted)}
+.changes,.requirements{list-style:none;padding:0;margin:0;display:grid;gap:7px}.changes li,.requirements li{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:11px;background:#15191a;border-left:3px solid #947346;border-radius:4px;font-size:13px;color:var(--muted)}
+.changes strong,.requirements strong{color:var(--teal);overflow-wrap:anywhere}.changes b{color:var(--gold)}.slot{font-size:10px;border:1px solid #5b5248;padding:4px 5px;border-radius:3px;text-transform:uppercase}.requirements li span:first-child{flex:1}
+.note{font-size:12px;color:#d4c6b5;border-top:1px solid var(--line);margin-top:22px;padding-top:14px;line-height:1.6}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.stat strong{font-size:17px;color:var(--teal);overflow-wrap:anywhere}
+.side{padding:20px;position:relative;text-align:center;overflow:hidden}.side::before{content:'';position:absolute;inset:30px 20px auto;height:220px;background:radial-gradient(ellipse,#52837b52,transparent 67%);pointer-events:none}
+.side h2{font-size:26px;margin:0}.side iframe{display:block;position:relative;width:100%;height:230px;border:0;pointer-events:none}.side p{font-size:14px}.side .speech{padding:12px;background:#151b1c;border-radius:6px;border:1px solid #55786c;text-align:left;color:#e1eee7;min-height:72px}.side .badge{font-size:11px;color:var(--gold);letter-spacing:.14em;text-transform:uppercase}
+.side dl{margin:16px 0 0;display:grid;grid-template-columns:1fr auto;gap:10px 6px;text-align:left;font-size:12px;border-top:1px solid var(--line);padding-top:15px}.side dt{color:var(--muted)}.side dd{margin:0;color:var(--amber);text-align:right}
+footer{padding-top:18px;color:var(--muted);font-size:12px;line-height:1.5}
+@media(max-width:760px){.layout{grid-template-columns:1fr}.side{display:grid;grid-template-columns:140px minmax(0,1fr);gap:8px;text-align:left;align-items:center}.side iframe{height:140px;grid-row:1/5;grid-column:1}.side h2,.side .badge,.side .speech,.side dl{grid-column:2}.side dl{grid-column:1/-1}.side::before{inset:0 auto auto 0;width:180px;height:180px}}
+@media(max-width:420px){main{padding:14px 12px}.status{max-width:130px}.metrics{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.notice{display:block}.side{grid-template-columns:110px minmax(0,1fr)}.side iframe{height:110px}}
+"""
+
+SCRIPT = """
+(() => {
+  const views = {
+    planner: {pose:'happy', text:'One change meets the example set goal. Verify the actual gear before acting.'},
+    character: {pose:'alert', text:'A declared attribute minimum is unmet in this example. Check the effect before equipping.'},
+    gear: {pose:'thinking', text:'These gear estimates are provisional. I need real observations before offering live advice.'}
+  };
+  const buttons = [...document.querySelectorAll('button[data-view]')];
+  function select(view) {
+    if (!Object.hasOwn(views,view)) return;
+    for (const button of buttons) button.setAttribute('aria-pressed',String(button.dataset.view===view));
+    for (const panel of document.querySelectorAll('.panel')) panel.hidden=panel.id!==view;
+    const state=views[view];
+    document.getElementById('mascot').src='mascot/mascot.html?state='+state.pose;
+    document.getElementById('speech').textContent=state.text;
+  }
+  for(const button of buttons) button.addEventListener('click',()=>select(button.dataset.view));
+})();
+"""
+
+
+def render_dashboard() -> str:
+    plan = planner_demo()
+    snapshot, profile = synthetic_profile_demo()
+    char_gear = analyze_gear(snapshot, profile=profile)
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src file:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Onibi · Local companion preview</title><style>{CSS}</style></head>
+<body><main>
+<header><h1 class="brand">ONIBI<small>Way of the companion · v{h(VERSION)}</small></h1><span class="status">DEMO ONLY · NOT LIVE</span></header>
+<div class="notice"><b>Offline preview.</b> Three independent fictional examples. No game process or actual inventory is read.</div>
+<div class="layout"><section class="card" aria-label="Build advisor demo">
+<nav aria-label="Example views">
+<button data-view="planner" aria-pressed="true" aria-controls="planner">Set planner</button>
+<button data-view="character" aria-pressed="false" aria-controls="character">Attributes</button>
+<button data-view="gear" aria-pressed="false" aria-controls="gear">Gear check</button>
+</nav>
+<section id="planner" class="panel">{planner_panel(plan)}</section>
+<section id="character" class="panel" hidden>{character_panel(profile.to_dict(), char_gear)}</section>
+<section id="gear" class="panel" hidden>{gear_panel(gear_demo())}</section>
+</section>
+<aside class="side" aria-label="Onibi companion"><div class="badge">Your spirit companion</div><h2>Onibi</h2>
+<iframe id="mascot" title="Animated Onibi cat" sandbox="allow-scripts" src="mascot/mascot.html?state=happy"></iframe>
+<p id="speech" class="speech" aria-live="polite">One change meets the example set goal. Verify the actual gear before acting.</p>
+<dl><dt>Game inventory</dt><dd>Unverified</dd><dt>Game memory read</dt><dd>0 bytes</dd><dt>Source</dt><dd>Synthetic</dd><dt>Live overlay</dt><dd>Not connected</dd></dl>
+</aside></div>
+<footer>Local standalone preview · No accounts, telemetry, network calls or game writes. Community-derived rules are not verified against a live build.</footer>
+</main><script>{SCRIPT}</script></body></html>"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    args.output.write_text(render_dashboard(), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

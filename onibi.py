@@ -1,4 +1,4 @@
-"""Onibi 0.1.7: Windows read-only acquisition preflight, not a game decoder."""
+"""Onibi 0.1.8: Windows read-only acquisition preflight, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -19,7 +19,7 @@ from gear_planner import plan_set, planner_demo
 from character_profile import profile_template, read_profile_file, synthetic_profile_demo
 from manual_inventory import manual_template, read_manual_file
 
-VERSION = "0.1.7"
+VERSION = "0.1.8"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
