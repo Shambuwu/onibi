@@ -22,9 +22,11 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("short 500", html)
         self.assertIn("Verify access to Dream of the Nioh", html)
         self.assertIn('id="road-depths"',html)
+        self.assertIn('id="skill-route">Declared route found',html)
+        self.assertIn("Assigned unlearned",html)
         self.assertIn("0 bytes", html)
         self.assertIn("connect-src 'none'", html)
-        self.assertIn("Six independent fictional examples", html)
+        self.assertIn("Seven independent fictional examples", html)
         self.assertNotIn('src="http', html)
 
     def test_safe_text(self):
