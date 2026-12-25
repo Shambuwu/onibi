@@ -67,6 +67,8 @@ jobs:
           $manualPath = Join-Path $env:RUNNER_TEMP 'onibi-manual-fixture.json'
           $cat = & .\dist\Onibi\Onibi.exe catalogue-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $cat.status -ne "synthetic-catalogue-demo" -or $cat.audit.catalogue.reverse_collision_pairs -ne 1 -or $cat.audit.catalogue.malformed_code_count -ne 1 -or $cat.audit.items[0].status -ne "ambiguous-lookup" -or $cat.audit.inventory_modified -ne $false -or $cat.live_verified -ne $false) { throw "Catalogue audit fixture failed" }
+          $delta = & .\dist\Onibi\Onibi.exe inventory-diff-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $delta.status -ne "synthetic-inventory-delta-demo" -or $delta.delta.complete_pair -ne $false -or $delta.delta.counts."not-observed-after" -ne 1 -or $delta.delta.counts."no-observed-value-changes" -ne 1 -or $delta.delta.inventory_modified -ne $false -or $delta.live_verified -ne $false -or $delta.read_bytes -ne 0) { throw "Inventory delta fixture failed" }
           $swap = & .\dist\Onibi\Onibi.exe gear-compare-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $swap.status -ne "synthetic-gear-compare-demo" -or $swap.comparison.priorities[0].code -ne "set-piece-loss" -or $swap.comparison.numeric_changes[0].delta -ne 10 -or $swap.comparison.performed -ne $false -or $swap.live_verified -ne $false) { throw "Synthetic swap review failed" }
           $gear = & .\dist\Onibi\Onibi.exe gear-demo | ConvertFrom-Json
@@ -204,7 +206,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.36-win64
+          name: Onibi-0.1.37-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -224,7 +226,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.36-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.37-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'dashboard.html'))) { throw 'Companion dashboard missing' }
@@ -260,6 +262,8 @@ jobs:
           $manualPath = Join-Path $env:RUNNER_TEMP 'onibi-manual-fixture.json'
           $cat = & (Join-Path $target 'Onibi.exe') catalogue-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $cat.status -ne "synthetic-catalogue-demo" -or $cat.audit.catalogue.reverse_collision_pairs -ne 1 -or $cat.audit.catalogue.malformed_code_count -ne 1 -or $cat.audit.items[0].status -ne "ambiguous-lookup" -or $cat.audit.inventory_modified -ne $false -or $cat.live_verified -ne $false) { throw "Catalogue audit fixture failed" }
+          $delta = & (Join-Path $target 'Onibi.exe') inventory-diff-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $delta.status -ne "synthetic-inventory-delta-demo" -or $delta.delta.complete_pair -ne $false -or $delta.delta.counts."not-observed-after" -ne 1 -or $delta.delta.counts."no-observed-value-changes" -ne 1 -or $delta.delta.inventory_modified -ne $false -or $delta.live_verified -ne $false -or $delta.read_bytes -ne 0) { throw "Inventory delta fixture failed" }
           $swap = & (Join-Path $target 'Onibi.exe') gear-compare-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $swap.status -ne "synthetic-gear-compare-demo" -or $swap.comparison.priorities[0].code -ne "set-piece-loss" -or $swap.comparison.numeric_changes[0].delta -ne 10 -or $swap.comparison.performed -ne $false -or $swap.live_verified -ne $false) { throw "Synthetic swap review failed" }
           $gear = & (Join-Path $target 'Onibi.exe') gear-demo | ConvertFrom-Json
@@ -393,8 +397,8 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.36-Setup
-          path: release/Onibi-0.1.36-Setup.exe
+          name: Onibi-0.1.37-Setup
+          path: release/Onibi-0.1.37-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04
