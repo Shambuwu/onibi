@@ -1,4 +1,4 @@
-"""Onibi 0.1.31: offline build-advisor scaffold, not a game decoder."""
+"""Onibi 0.1.32: offline build-advisor scaffold, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -32,7 +32,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.31"
+VERSION = "0.1.32"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
