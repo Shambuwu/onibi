@@ -111,7 +111,7 @@ class Evidence:
                                     self.profile_limit_skips[i]+=1
                     at=data.find(needle,at+1)
 
-    def verify_exact(self,backend,handle):
+    def verify_exact(self,backend,handle,*,is_eligible=lambda r:r.eligible):
         # Re-read only exact three-value 16-byte candidates, same eligible
         # region and expected bytes. No addresses are retained or returned.
         verified=[[],[]]
@@ -119,7 +119,7 @@ class Evidence:
         for i,s in enumerate(self.samples):
             for address in self.exact[i]:
                 r=backend.region_at(handle,address)
-                if not isinstance(r,Region) or not r.eligible or not r.base<=address or address+16>r.base+r.size:
+                if not isinstance(r,Region) or not is_eligible(r) or not r.base<=address or address+16>r.base+r.size:
                     stale[i]+=1;continue
                 data=backend.read_exact(handle,address,16)
                 if len(data)!=16:
