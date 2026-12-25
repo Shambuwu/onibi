@@ -22,6 +22,15 @@ MAX_CANDIDATES=400_000 # per encoding; no silent truncation
 ENCODINGS=("u16","u32","u32-hundredths")
 MAX_PHASE_SECONDS=60
 PROMPT_SECONDS=150
+MAX_BOUND_HEADERS=128
+
+def header_orders(data,at,sample,value):
+    """Fixed historical 16-byte header, not a decoded live record."""
+    if at<0 or at+16>len(data) or int.from_bytes(data[at+6:at+8],"little")!=sample.level or not matches(data,at+12,"u32-hundredths",value):return ()
+    orders=[]
+    if data[at:at+2]==sample.code:orders.append("catalogue")
+    if sample.code[::-1]!=sample.code and data[at:at+2]==sample.code[::-1]:orders.append("reversed")
+    return tuple(orders)
 SOURCE="https://github.com/sterben-Dev10/SaveWizard-Resources/blob/main/SaveWizard-Codes/Noah%202%20Codes%20%5BSaveWizard%5D.txt"
 
 def valid_display(n):
@@ -36,13 +45,15 @@ def matches(data,at,encoding,value):
     return value*100<=raw<value*100+100 if encoding=="u32-hundredths" else raw==value
 
 class CandidateScan:
-    def __init__(self,value,limit=MAX_CANDIDATES):
+    def __init__(self,value,limit=MAX_CANDIDATES,*,record=None):
         self.value=valid_display(value)
         if type(limit) is not int or not 1<=limit<=MAX_CANDIDATES:
             raise AnchorError("Invalid candidate budget")
         self.limit=limit
         self.positions={k:array("Q") for k in ENCODINGS}
         self.hits=Counter();self.capped=set()
+        self.record=record;self.bound={};self.bound_capped=False
+        if record is not None and record.familiarity!=value:raise AnchorError("Record familiarity must match initial display")
     def collect(self,base,data,*,first,last):
         v=self.value
         for key in ENCODINGS:
@@ -59,6 +70,12 @@ class CandidateScan:
                     at=p-shift;address=base+at
                     if address>=first and address%width==0 and matches(data,at,key,v):
                         self.hits[key]+=1;found.append(address)
+                        if key=="u32-hundredths" and self.record is not None and not self.bound_capped:
+                            orders=header_orders(data,at-12,self.record,v)
+                            if orders:
+                                if len(self.bound)>=MAX_BOUND_HEADERS:
+                                    self.bound.clear();self.bound_capped=True
+                                else:self.bound[address]=orders[0]
                         if len(self.positions[key])+len(found)>self.limit:
                             self.capped.add(key);break
                     p=data.find(needle,p+1)
@@ -120,23 +137,47 @@ def recheck(backend,handle,plan,positions,value,*,now=time.monotonic):
     return matched,{"stop":stop,"read_bytes":read,"positions_checked":checked,"mapping_skips":skipped,
                     "unstable_survivor_regions":len(survivor_regions-stable),"duration_ms":round((now()-start)*1000)}
 
+def recheck_bound(backend,handle,plan,bound,positions,sample,value):
+    """Check only original header candidates surviving the scalar phase."""
+    bases=[r.base for r in plan];survivors=set(positions["u32-hundredths"]);kept={};skips=0
+    for a,order in bound.items():
+        if a not in survivors:continue
+        r=map_region(plan,bases,a-12,16)
+        if r is None:skips+=1;continue
+        try:
+            if backend.region_at(handle,r.base)!=r:skips+=1;continue
+            data=backend.read_exact(handle,a-12,16)
+            if not isinstance(data,bytes) or len(data)!=16 or backend.region_at(handle,r.base)!=r:
+                skips+=1;continue
+        except (RuntimeError,OSError):skips+=1;continue
+        if order in header_orders(data,0,sample,value):kept[a]=order
+    return kept,skips
+
+def bound_summary(bound):
+    return {k:sum(v==k for v in bound.values()) for k in ("catalogue","reversed")}
+
 def summarize(candidates,positions):
     return [{"encoding":k,"baseline_matches_lower":candidates.hits[k],"candidate_cap_hit":k in candidates.capped,
              "retained":len(positions[k])} for k in ENCODINGS]
 
-def run_familiarity(backend,handle,initial,confirm,*,progress=None,now=time.monotonic,budget=MAX_BYTES,seconds=MAX_SECONDS,validate=lambda:None):
-    c=CandidateScan(initial)
+def run_familiarity(backend,handle,initial,confirm,*,progress=None,now=time.monotonic,budget=MAX_BYTES,seconds=MAX_SECONDS,validate=lambda:None,record=None):
+    c=CandidateScan(initial,record=record)
     plan=tuple(r for r in checked_map(backend,handle) if eligible(r))
     validate()
-    scan=scan_pass(backend,handle,c.collect,4,budget=budget,seconds=seconds,now=now,progress=progress)
+    scan=scan_pass(backend,handle,c.collect,16 if record is not None else 4,budget=budget,seconds=seconds,now=now,progress=progress)
     validate()
     # Candidate positions must also belong to the initial mapped eligible region.
     bases=[r.base for r in plan]
     for k,arr in c.positions.items():c.positions[k]=array("Q",(a for a in arr if map_region(plan,bases,a,2 if k=="u16" else 4)))
     pos=c.positions
+    bound={a:o for a,o in c.bound.items() if map_region(plan,bases,a-12,16) is not None and "u32-hundredths" not in c.capped and scan["stop"] not in ("read-failed","partial-read","region-query-failed")}
+    bound,skips=recheck_bound(backend,handle,plan,bound,pos,record,initial) if record is not None else ({},0)
+    validate()
     out={"status":"familiarity-observation","inventory":"unverified","live_layout_verified":False,
-         "baseline":scan,"baseline_candidates":summarize(c,pos),"phases":[],
+         "initial_display":initial,"baseline":scan,"baseline_candidates":summarize(c,pos),"phases":[],
          "source_hypothesis":SOURCE,"scope":"Observed value transitions only; historical scale-100 save hypothesis is not verified RAM or item ownership."}
+    if record is not None:
+        out["record_binding"]={"hypothesis":"historical-fixed-header","declared_catalogue_code":record.catalog_code.upper(),"declared_level":record.level,"baseline":bound_summary(bound),"baseline_recheck_skips":skips,"cap_hit":c.bound_capped or "u32-hundredths" in c.capped,"phases":[]}
     if scan["stop"] in ("read-failed","partial-read","region-query-failed") or not any(pos.values()):
         return out
     previous=initial
@@ -148,6 +189,10 @@ def run_familiarity(backend,handle,initial,confirm,*,progress=None,now=time.mono
         validate()
         pos,stats=recheck(backend,handle,plan,pos,value,now=now)
         validate()
+        if record is not None:
+            bound,skips=recheck_bound(backend,handle,plan,bound,pos,record,value)
+            validate()
+            out["record_binding"]["phases"].append({"phase":phase,"retained":bound_summary(bound),"mapping_or_read_skips":skips})
         out["phases"].append({"phase":phase,"observed_display":value,"stats":stats,"candidates":summarize(c,pos)})
         previous=value
         if stats["stop"]!="complete" or not any(pos.values()):break
@@ -162,14 +207,21 @@ def console_value(previous,phase):
         if not msvcrt.kbhit():time.sleep(.05);continue
         key=msvcrt.getwch()
         if key in ("\x03","\x1b"):return None
-        if key=="\b": digits=digits[:-1];continue
-        if key.isascii() and key.isdigit() and len(digits)<3:digits+=key;continue
+        if key=="\b":
+            if digits:digits=digits[:-1];print("\b \b",end="",file=sys.stderr,flush=True)
+            continue
+        if key.isascii() and key.isdigit():
+            if len(digits)<3:digits+=key;print(key,end="",file=sys.stderr,flush=True)
+            else:
+                print("\nEnter at most three digits; try again.",file=sys.stderr,flush=True);digits=""
+            continue
         if key=="\r":
+            print(file=sys.stderr,flush=True)
             if digits and previous<int(digits)<=999:return int(digits)
             print("Enter a displayed familiarity greater than the previous value, or Esc to stop.",file=sys.stderr,flush=True);digits=""
     return None
 
-def observe_game_session(backend,initial,expected_sha256,expected_size,directory,version,*,select_game,fingerprint_file,confirm=console_value):
+def observe_game_session(backend,initial,expected_sha256,expected_size,directory,version,*,select_game,fingerprint_file,confirm=console_value,record=None):
     valid_display(initial)
     if initial>=999 or not isinstance(expected_sha256,str) or not re.fullmatch(r"[a-f0-9]{64}",expected_sha256) or type(expected_size) is not int or expected_size<=0:
         raise AnchorError("Require exact build identity and non-max familiarity")
@@ -183,7 +235,7 @@ def observe_game_session(backend,initial,expected_sha256,expected_size,directory
         f=SessionFiles(directory);f.publish("session.json",{"version":version,"session":f.token,"measurement":"familiarity-change","offline_user_confirmed":True,"inventory":"unverified","operation":"foreground-user-input-only"})
         reason="completed";count=0
         try:
-            result=run_familiarity(backend,handle,initial,confirm,validate=validate,
+            result=run_familiarity(backend,handle,initial,confirm,validate=validate,record=record,
                 progress=lambda n,total:print(f"Baseline: {n/1024**3:.2f} / {total/1024**3:.2f} GiB",flush=True))
             f.publish("result-1.json",{"version":version,"session":f.token,"sequence":1,"game":"nioh2.exe","build":actual,**result})
             count=1
