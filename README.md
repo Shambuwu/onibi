@@ -2,7 +2,7 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
-## v0.1.8 — offline companion dashboard preview
+## v0.1.9 — separate jutsu and Soul Core budgets
 
 This initial prototype does **not** decode Nioh 2's inventory. No live offsets have been verified. It provides exact executable discovery, minimal process access, fail-closed read bounds, and a synthetic cross-process verification. It never writes game memory, injects code, automates gameplay, dumps memory, or requests elevated privileges. No OCR. No game files or proprietary assets are included. v0.1.1 adds a standalone original Scampuss-inspired cat preview: idle, thinking, happy and alert. Start-menu **Onibi - Mascot preview** opens the local preview. It is not yet a live overlay.
 
@@ -20,7 +20,7 @@ py -3 onibi.py planner-demo
 py -3 -m unittest -v
 ```
 
-Or download `Onibi-0.1.8-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
+Or download `Onibi-0.1.9-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
 
 ## Inventory contract (schema v1)
 
@@ -112,4 +112,10 @@ v0.1.0 passed Linux and Windows CI, including installed-app fixture checks; the 
 
 ### Local companion dashboard
 
-Open **Onibi - Companion preview** from the Start menu, or open `dashboard.html` in the extracted Windows portable folder. The dashboard generates three **independent fictional examples** from the actual planner, gear and character demo functions; it is not connected to the game. Choose Set planner, Attributes or Gear check to see proposed owned-instance changes, observed/missing attributes, or supplied weight/set estimates. Onibi's original animated cat reacts to each example; reduced-motion settings are respected. No external scripts, tracking, server, or game memory access. From source, run `python dashboard.py --output dashboard.html` and open the output in the repository root alongside `mascot/`. No actual gear or in-game overlay is verified.
+Open **Onibi - Companion preview** from the Start menu, or open `dashboard.html` in the extracted Windows portable folder. The dashboard generates four **independent fictional examples** from the actual planner, gear and character demo functions; it is not connected to the game. Choose Set planner, Attributes, Gear check or Loadout to see proposed owned-instance changes, observed/missing attributes, or supplied weight/set estimates. Onibi's original animated cat reacts to each example; reduced-motion settings are respected. No external scripts, tracking, server, or game memory access. From source, run `python dashboard.py --output dashboard.html` and open the output in the repository root alongside `mascot/`. No actual gear or in-game overlay is verified.
+
+### Declared loadout budgets
+
+`Onibi.exe loadout-demo` or the **Loadout** dashboard example compares four separate capacity pools: Ninjutsu, Onmyo, primary Guardian Spirit and secondary Guardian Spirit. Values are integer thousandths of capacity units, so fractional declared costs are exact without floating-point rounding. Each allocation count means the number of capacity-bearing selections, **not** spell charges; a Soul Core line is one declared core. Capacity is distinct from Anima cost. The known cost lower bound can prove over-budget even on partial input, but only complete observations can prove within the declared budget. Missing/unavailable values are never zero. No unlock, ownership, slot capacity, active effect, rank or full legality claim.
+
+Optional manual workflow: `Onibi.exe loadout-template manual.json` prints a blank, unobserved four-pool document bound to that inventory capture. Save it as `loadout.json`, populate explicit declared capacities/coverage and uniquely identified allocation lines, then run `Onibi.exe loadout-check manual.json --loadout loadout.json`. Source/session/character/revision/build must match. Unknown guardian identity and unassigned secondary Spirit remain distinct. No game memory is read.

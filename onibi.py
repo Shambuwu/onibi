@@ -1,4 +1,4 @@
-"""Onibi 0.1.8: Windows read-only acquisition preflight, not a game decoder."""
+"""Onibi 0.1.9: Windows read-only acquisition preflight, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -18,8 +18,9 @@ from gear_rules import analyze_gear, gear_demo, Group, GroupKind
 from gear_planner import plan_set, planner_demo
 from character_profile import profile_template, read_profile_file, synthetic_profile_demo
 from manual_inventory import manual_template, read_manual_file
+from loadout_budget import loadout_demo, manual_template as loadout_template, read_loadout_file
 
-VERSION = "0.1.8"
+VERSION = "0.1.9"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -203,8 +204,9 @@ def self_test(backend) -> dict:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "_fixture"])
-    p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file (inventory-import, character-template, gear-check or gear-plan)")
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "loadout-demo", "loadout-template", "loadout-check", "_fixture"])
+    p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
+    p.add_argument("--loadout", help="Explicit local loadout JSON file (loadout-check only)")
     p.add_argument("--profile", help="Explicit local character profile JSON file (gear-check or gear-plan)")
     p.add_argument("--set-kind", choices=[k.value for k in GroupKind])
     p.add_argument("--set-id")
@@ -215,16 +217,22 @@ def main(argv=None) -> int:
         p.error("--fingerprint requires probe")
     if args.profile is not None and args.command not in ("gear-check", "gear-plan"):
         p.error("--profile requires gear-check or gear-plan")
+    if (args.command == "loadout-check") != (args.loadout is not None):
+        p.error("--loadout is required for loadout-check only")
     target_args = (args.set_kind, args.set_id, args.pieces)
     if args.command == "gear-plan":
         if any(value is None for value in target_args):
             p.error("gear-plan requires --set-kind, --set-id and --pieces")
     elif any(value is not None for value in target_args):
         p.error("Set goal options require gear-plan")
-    if (args.command in ("inventory-import", "gear-check", "character-template", "gear-plan")) != (args.input_file is not None):
-        p.error("inventory-import, character-template, gear-check and gear-plan require one local input file; other commands accept none")
+    if (args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "loadout-template", "loadout-check")) != (args.input_file is not None):
+        p.error("Manual input commands require one local inventory file; other commands accept none")
     if args.command == "inventory-template":
         print(json.dumps(manual_template().to_dict(), indent=2))
+        return 0
+    if args.command == "loadout-demo":
+        print(json.dumps({"version": VERSION, "status": "synthetic-loadout-demo",
+                          "live_verified": False, "read_bytes": 0, "loadout": loadout_demo()}))
         return 0
     if args.command == "planner-demo":
         print(json.dumps({"version": VERSION, "status": "synthetic-planner-demo",
@@ -240,9 +248,17 @@ def main(argv=None) -> int:
                           "live_verified": False, "read_bytes": 0,
                           "profile": profile.to_dict(), "gear": analyze_gear(snapshot, profile=profile)}))
         return 0
-    if args.command in ("inventory-import", "gear-check", "character-template", "gear-plan"):
+    if args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "loadout-template", "loadout-check"):
         try:
             snapshot = read_manual_file(Path(args.input_file))
+            if args.command == "loadout-template":
+                print(json.dumps(loadout_template(snapshot).to_dict(), indent=2))
+                return 0
+            if args.command == "loadout-check":
+                result = read_loadout_file(Path(args.loadout)).evaluate(snapshot)
+                print(json.dumps({"version": VERSION, "status": "manual-loadout-check",
+                                  "live_verified": False, "read_bytes": 0, "loadout": result}))
+                return 0
             if args.command == "character-template":
                 print(json.dumps(profile_template(snapshot).to_dict(), indent=2))
                 return 0
