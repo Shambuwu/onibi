@@ -14,3 +14,23 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest -v
+      - name: Build Windows portable diagnostic
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install pyinstaller==6.22.3
+          python -m PyInstaller --onedir --console --noupx --name Onibi --noconfirm onibi.py
+      - name: Run packaged native fixture
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & .\dist\Onibi\Onibi.exe self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\dist\Onibi\Onibi.exe probe
+          if ($LASTEXITCODE -ne 2) { throw 'Expected no Nioh 2 on CI runner' }
+      - name: Upload tested portable diagnostic
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Onibi-0.1.0-win64
+          path: dist/Onibi/
+          if-no-files-found: error
