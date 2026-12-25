@@ -20,6 +20,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("Unverified", html)
         self.assertIn("At least 2.5 over budget", html)
         self.assertIn("≥7 / 15", html)
+        self.assertIn('id="fusion-rank">2 → 4',html)
         self.assertIn('id="core-plan">2 / 2 goals · 10 / 10',html)
         self.assertIn("Insufficient resources", html)
         self.assertIn("short 500", html)

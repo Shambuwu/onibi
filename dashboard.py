@@ -12,6 +12,7 @@ from gear_rules import analyze_gear, gear_demo
 from onibi import VERSION
 from loadout_budget import loadout_demo
 from core_planner import core_demo
+from core_fusion import fusion_demo
 from temper_preview import temper_demo
 from remodel_preview import remodel_demo
 from forge_recipe import forge_demo
@@ -129,6 +130,7 @@ def milli(value):
 
 def loadout_panel(result: dict) -> str:
     core=core_demo()
+    fusion=fusion_demo()
     labels = {"ninjutsu":"Ninjutsu", "onmyo":"Onmyo", "guardian-primary":"Primary Spirit",
               "guardian-secondary":"Secondary Spirit"}
     rows = []
@@ -157,6 +159,10 @@ def loadout_panel(result: dict) -> str:
       <li><span>Alternative primary spirit cores</span><strong id="core-plan">{sum(g["proposed_estimated_met"] for g in core["goals"])} / {len(core["goals"])} goals · {milli(core["proposed_cost_milli"])} / {milli(core["capacity_milli"])}</strong></li>
       <li><span>Other spirit protected</span><strong>{len(core["protected_other"])} assigned core</strong></li>
     </ul>
+    <h3>Soul Fusion menu preview</h3>
+    <ul class="requirements"><li><span>Projected rank</span><strong id="fusion-rank">{fusion["numeric_changes"]["rank"]["before"]} → {fusion["numeric_changes"]["rank"]["after"]}</strong></li>
+    <li><span>Projected new effect</span><strong>{h(fusion["effect_changes"]["added"][0])}</strong></li></ul>
+    <p>Material core would be consumed. Attuned cores are protected in both spirits. No fusion performed.</p>
     <p>Declared attunement capacity and exact goal text only; no combined spirit effect or damage estimate.</p>
     <div class="note">≥ marks a known lower bound, not the exact total. No skill unlock, slot, core ownership, rank or active-effect validation is implied.</div>
     """
