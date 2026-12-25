@@ -1,4 +1,4 @@
-"""Onibi 0.1.11: Windows read-only acquisition preflight, not a game decoder."""
+"""Onibi 0.1.12: Windows read-only acquisition preflight, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -22,7 +22,7 @@ from loadout_budget import loadout_demo, manual_template as loadout_template, re
 from temper_preview import temper_demo, manual_template as temper_template, read_temper_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.11"
+VERSION = "0.1.12"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -206,7 +206,7 @@ def self_test(backend) -> dict:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "companion-preview", "companion-self-test", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
     p.add_argument("--progress", help="Explicit local progression JSON file (progress-check only)")
     p.add_argument("--temper", help="Explicit local Tempering JSON file (temper-check only)")
@@ -242,6 +242,15 @@ def main(argv=None) -> int:
         p.error("Set goal options require gear-plan")
     if (args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check")) != (args.input_file is not None):
         p.error("Manual input commands require one local inventory file; other commands accept none")
+    if args.command in ("companion-preview", "companion-self-test"):
+        from companion_window import launch_companion, CompanionError
+        try:
+            result = launch_companion(self_test=args.command == "companion-self-test")
+            print(json.dumps({"version": VERSION, **result}))
+            return 0
+        except CompanionError as exc:
+            print(json.dumps({"version": VERSION, "status": "unavailable", "reason": str(exc)}))
+            return 2
     if args.command == "inventory-template":
         print(json.dumps(manual_template().to_dict(), indent=2))
         return 0
