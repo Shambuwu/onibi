@@ -8,6 +8,7 @@ from pathlib import Path
 from inventory import (CaptureStamp, InventoryError, Item, Observation, Snapshot, Source,
                        _check_obs, _id, synthetic_demo)
 from manual_inventory import _object, _observation, _item, read_json_document
+from inheritance import TransferIntent, TransferKind, evaluate_transfer, parse_intent
 from temper_preview import Resource, ResourceKind, _bool, _resources, _parse_resources, resource_affordability
 
 SCHEMA_VERSION = 1
@@ -45,6 +46,7 @@ class SoulMatch:
     projected: Observation[Item]
     balances: tuple[Resource,...]
     costs: Observation[tuple[Resource,...]]
+    inheritance: Observation[TransferIntent] = Observation.missing()
 
     def __post_init__(self):
         if not isinstance(self.stamp,CaptureStamp):
@@ -60,6 +62,10 @@ class SoulMatch:
             raise InventoryError("Projected display must refer to the selected base, not donor or new instance")
         _resources(self.balances)
         _check_obs(self.costs,_resources)
+        def validate_transfer(v):
+            if not isinstance(v,TransferIntent):
+                raise InventoryError("Invalid inheritance observation")
+        _check_obs(self.inheritance,validate_transfer)
 
     def to_dict(self):
         return {"soul_schema_version":SCHEMA_VERSION,"source":self.stamp.source.value,
@@ -71,12 +77,15 @@ class SoulMatch:
                              "value":self.projected.value.to_dict() if self.projected.known else None},
                 "balances":[r.to_dict() for r in self.balances],
                 "costs":{"state":self.costs.state.value,
-                         "value":[r.to_dict() for r in self.costs.value] if self.costs.known else None}}
+                         "value":[r.to_dict() for r in self.costs.value] if self.costs.known else None},
+                "inheritance":{"state":self.inheritance.state.value,
+                               "value":self.inheritance.value.to_dict() if self.inheritance.known else None}}
 
     def evaluate(self,snapshot:Snapshot):
         if not isinstance(snapshot,Snapshot) or self.stamp!=snapshot.before or self.stamp!=snapshot.after:
             raise InventoryError("Soul Match identity or revision does not match inventory")
-        result={"source":self.stamp.source.value,"base_id":self.base_id,"material_id":self.material_id,
+        result={"inheritance":evaluate_transfer(self.inheritance,None,None,None,soul_status="withheld",material_consumed=self.material_consumed),
+                "source":self.stamp.source.value,"base_id":self.base_id,"material_id":self.material_id,
                 "status":"withheld","reason":None,"material_consumed":self.material_consumed.to_dict(),
                 "material_effects":None,"material_equipped":None,"affordability":"unknown","costs":[],
                 "fields":[],"effects":None,"preservation":"unknown","review_flags":[],
@@ -162,6 +171,15 @@ class SoulMatch:
         result["review_flags"]=flags+["unknown-"+f for f in missing]
         result["preservation"]=("review-changes" if flags else "unknown" if missing
                                 else "no-declared-base-loss")
+        transfer=evaluate_transfer(self.inheritance,base,material,after,
+                                   soul_status=result["status"],material_consumed=self.material_consumed)
+        result["inheritance"]=transfer
+        if self.inheritance.state.value!="missing" and transfer["status"]!="declared-result-matches":
+            result["review_flags"].append("inheritance-"+transfer["status"])
+            # Preserve a known loss (review-changes), otherwise make uncertain
+            # transfer evidence explicit rather than implying no base loss.
+            if result["preservation"]!="review-changes":
+                result["preservation"]="unknown" if transfer["status"] in ("unknown","withheld","no-visible-change") else "review-changes"
         return result
 
 def manual_template(snapshot:Snapshot,base_id:str,material_id:str):
@@ -172,14 +190,15 @@ def manual_template(snapshot:Snapshot,base_id:str,material_id:str):
 
 def parse_manual_soul(value):
     d=_object(value,("soul_schema_version","source","session","character","revision","build_sha256",
-                     "base_id","material_id","menu_shown","selection_confirmed","material_consumed","projected","balances","costs"))
+                     "base_id","material_id","menu_shown","selection_confirmed","material_consumed","projected","balances","costs"),("inheritance",))
     if type(d["soul_schema_version"]) is not int or d["soul_schema_version"]!=SCHEMA_VERSION or d["source"]!=Source.MANUAL.value:
         raise InventoryError("Soul Match import requires supported manual schema")
     stamp=CaptureStamp(Source.MANUAL,d["session"],d["character"],d["revision"],d["build_sha256"])
     return SoulMatch(stamp,d["base_id"],d["material_id"],_observation(d["menu_shown"]),
                      _observation(d["selection_confirmed"]),_observation(d["material_consumed"]),
                      _observation(d["projected"],_item),_parse_resources(d["balances"]),
-                     _observation(d["costs"],_parse_resources))
+                     _observation(d["costs"],_parse_resources),
+                     _observation(d["inheritance"],parse_intent) if "inheritance" in d else Observation.missing())
 
 def read_soul_file(path:Path):
     return parse_manual_soul(read_json_document(path))
@@ -200,4 +219,8 @@ def example_soul():
 
 def soul_demo():
     snap,preview=example_soul()
-    return preview.evaluate(snap)
+    intent=TransferIntent(Observation.observed(TransferKind.WHITE),Observation.observed(0),
+                          Observation.observed("Example donor effect"),Observation.observed(True),Observation.observed(True),
+                          Observation.observed(2),Observation.observed("Example useful effect"),
+                          Observation.observed(2),Observation.observed("Example donor effect"))
+    return replace(preview,inheritance=Observation.observed(intent)).evaluate(snap)
