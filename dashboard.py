@@ -11,6 +11,7 @@ from gear_rules import analyze_gear, gear_demo
 from onibi import VERSION
 from loadout_budget import loadout_demo
 from temper_preview import temper_demo
+from skill_plan import skill_demo
 from progression import progression_demo, GUIDES, Stage
 
 
@@ -188,6 +189,23 @@ def progress_panel(result: dict) -> str:
     """
 
 
+def skill_panel(result: dict) -> str:
+    route=result["route"]
+    steps="".join(f"<li>{fixture_name(step)}</li>" for step in (route["steps"] or []))
+    point_rows="".join(f'<li><span>{fixture_name(tree)}</span><strong>{h(cost)} points</strong></li>'
+                       for tree,cost in (route["spent"] or {}).items())
+    commands="".join(f'<li><span>{fixture_name(c["slot_id"])}</span><strong>{h(c["status"].replace("-"," ").capitalize())}</strong></li>'
+                     for c in result["commands"])
+    return f"""
+    <p class="eyebrow">07 / SKILLS · FICTIONAL PREREQUISITE GRAPH</p>
+    <h2 id="skill-route">{'Declared route found' if route["status"]=="declared-route-found" else h(route["status"])}</h2>
+    <p>Example target: {fixture_name(route["target"])}. Only explicitly learned skills satisfy current prerequisites.</p>
+    <h3>Dry-run acquisition order</h3><ol id="skill-steps">{steps or "<li>No confirmed route</li>"}</ol>
+    <h3>Separate declared point costs</h3><ul class="requirements" id="skill-spent">{point_rows}</ul>
+    <h3>Current command observations</h3><ul class="requirements" id="skill-commands">{commands}</ul>
+    <div class="note">This route is an example, not a proven game unlock. Command eligibility, hidden drops, and actual usability remain unverified.</div>
+    """
+
 CSS = """
 :root{color-scheme:dark;--ink:#131416;--panel:#1d2123;--line:#393934;--gold:#e4b97b;--cream:#f3e8d7;--muted:#c0b9ac;--teal:#b2e0d1;--amber:#f5c780}
 *{box-sizing:border-box}html{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#141719;color:var(--cream)}
@@ -228,7 +246,8 @@ SCRIPT = """
     gear: {pose:'thinking', text:'These gear estimates are provisional. I need real observations before offering live advice.'},
     loadout: {pose:'alert', text:'The example Onmyo loadout exceeds its declared capacity. The primary Spirit cost is incomplete.'},
     temper: {pose:'thinking', text:'Compare the declared costs first. The expensive example needs more gold and material.'},
-    progress: {pose:'idle', text:'Build for your current stage, not an endgame reward that you cannot access yet.'}
+    progress: {pose:'idle', text:'Build for your current stage, not an endgame reward that you cannot access yet.'},
+    skills: {pose:'thinking', text:'This fictional route fits its declared points. Learn and assign are separate checks.'}
   };
   const buttons = [...document.querySelectorAll('button[data-view]')];
   function select(view) {
@@ -254,7 +273,7 @@ def render_dashboard() -> str:
 <title>Onibi · Local companion preview</title><style>{CSS}</style></head>
 <body><main>
 <header><h1 class="brand">ONIBI<small>Way of the companion · v{h(VERSION)}</small></h1><span class="status">DEMO ONLY · NOT LIVE</span></header>
-<div class="notice"><b>Offline preview.</b> Six independent fictional examples. No game process or actual inventory is read.</div>
+<div class="notice"><b>Offline preview.</b> Seven independent fictional examples. No game process or actual inventory is read.</div>
 <div class="layout"><section class="card" aria-label="Build advisor demo">
 <nav aria-label="Example views">
 <button data-view="planner" aria-pressed="true" aria-controls="planner">Set planner</button>
@@ -263,6 +282,7 @@ def render_dashboard() -> str:
 <button data-view="loadout" aria-pressed="false" aria-controls="loadout">Loadout</button>
 <button data-view="temper" aria-pressed="false" aria-controls="temper">Blacksmith</button>
 <button data-view="progress" aria-pressed="false" aria-controls="progress">Roadmap</button>
+<button data-view="skills" aria-pressed="false" aria-controls="skills">Skills</button>
 </nav>
 <section id="planner" class="panel">{planner_panel(plan)}</section>
 <section id="character" class="panel" hidden>{character_panel(profile.to_dict(), char_gear)}</section>
@@ -270,6 +290,7 @@ def render_dashboard() -> str:
 <section id="loadout" class="panel" hidden>{loadout_panel(loadout_demo())}</section>
 <section id="temper" class="panel" hidden>{temper_panel(temper_demo())}</section>
 <section id="progress" class="panel" hidden>{progress_panel(progression_demo())}</section>
+<section id="skills" class="panel" hidden>{skill_panel(skill_demo())}</section>
 </section>
 <aside class="side" aria-label="Onibi companion"><div class="badge">Your spirit companion</div><h2>Onibi</h2>
 <iframe id="mascot" title="Animated Onibi cat" sandbox="allow-scripts" src="mascot/mascot.html?state=happy"></iframe>
