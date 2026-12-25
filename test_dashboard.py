@@ -29,6 +29,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn('id="soul-level">12 → 15',html)
         self.assertIn("short 300",html)
         self.assertIn('id="soul-batch">2700 required / 2500 owned · short 200',html)
+        self.assertIn('id="soul-plan">2 / 2 goals · 2500 required',html)
         self.assertIn("Removed text",html)
         self.assertIn("Declared result matches",html)
         self.assertIn("Declared marker: white",html)
