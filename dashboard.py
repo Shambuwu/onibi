@@ -9,6 +9,7 @@ from character_profile import synthetic_profile_demo
 from gear_planner import planner_demo
 from gear_rules import analyze_gear, gear_demo
 from onibi import VERSION
+from loadout_budget import loadout_demo
 
 
 def h(value) -> str:
@@ -99,6 +100,41 @@ def gear_panel(gear: dict) -> str:
     '''
 
 
+def milli(value):
+    if value is None:
+        return "Unknown"
+    whole, rem = divmod(value, 1000)
+    return str(whole) if rem == 0 else f"{whole}.{rem:03d}".rstrip("0")
+
+
+def loadout_panel(result: dict) -> str:
+    labels = {"ninjutsu":"Ninjutsu", "onmyo":"Onmyo", "guardian-primary":"Primary Spirit",
+              "guardian-secondary":"Secondary Spirit"}
+    rows = []
+    for pool in result["pools"]:
+        state = pool["status"]
+        if state == "within-observed-budget":
+            outcome = "Fits declared budget"
+        elif state == "over-budget":
+            outcome = f'At least {milli(pool["minimum_excess_milli"])} over budget'
+        elif state == "unavailable":
+            outcome = "Unavailable"
+        else:
+            outcome = "Unknown — incomplete budget"
+        cost = pool["exact_cost_milli"]
+        lower = pool["known_cost_lower_milli"]
+        used = milli(cost) if cost is not None else f'≥{milli(lower)}' if lower is not None else "Unknown"
+        rows.append(f'<li id="budget-{h(pool["pool"])}"><span>{h(labels[pool["pool"]])}</span>'
+                    f'<span>{h(used)} / {milli(pool["capacity_milli"])}</span><strong>{h(outcome)}</strong></li>')
+    return f"""
+    <p class="eyebrow">04 / LOADOUT · SEPARATE FICTIONAL BUDGETS</p>
+    <h2>Respect your capacity</h2>
+    <p>Each readying or attunement allocation has its own cost. Jutsu charges and Anima are separate resources.</p>
+    <h3>Used / declared capacity</h3><ul class="requirements">{"".join(rows)}</ul>
+    <div class="note">≥ marks a known lower bound, not the exact total. No skill unlock, slot, core ownership, rank or active-effect validation is implied.</div>
+    """
+
+
 CSS = """
 :root{color-scheme:dark;--ink:#131416;--panel:#1d2123;--line:#393934;--gold:#e4b97b;--cream:#f3e8d7;--muted:#c0b9ac;--teal:#b2e0d1;--amber:#f5c780}
 *{box-sizing:border-box}html{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#141719;color:var(--cream)}
@@ -135,7 +171,8 @@ SCRIPT = """
   const views = {
     planner: {pose:'happy', text:'One change meets the example set goal. Verify the actual gear before acting.'},
     character: {pose:'alert', text:'A declared attribute minimum is unmet in this example. Check the effect before equipping.'},
-    gear: {pose:'thinking', text:'These gear estimates are provisional. I need real observations before offering live advice.'}
+    gear: {pose:'thinking', text:'These gear estimates are provisional. I need real observations before offering live advice.'},
+    loadout: {pose:'alert', text:'The example Onmyo loadout exceeds its declared capacity. The primary Spirit cost is incomplete.'}
   };
   const buttons = [...document.querySelectorAll('button[data-view]')];
   function select(view) {
@@ -161,16 +198,18 @@ def render_dashboard() -> str:
 <title>Onibi · Local companion preview</title><style>{CSS}</style></head>
 <body><main>
 <header><h1 class="brand">ONIBI<small>Way of the companion · v{h(VERSION)}</small></h1><span class="status">DEMO ONLY · NOT LIVE</span></header>
-<div class="notice"><b>Offline preview.</b> Three independent fictional examples. No game process or actual inventory is read.</div>
+<div class="notice"><b>Offline preview.</b> Four independent fictional examples. No game process or actual inventory is read.</div>
 <div class="layout"><section class="card" aria-label="Build advisor demo">
 <nav aria-label="Example views">
 <button data-view="planner" aria-pressed="true" aria-controls="planner">Set planner</button>
 <button data-view="character" aria-pressed="false" aria-controls="character">Attributes</button>
 <button data-view="gear" aria-pressed="false" aria-controls="gear">Gear check</button>
+<button data-view="loadout" aria-pressed="false" aria-controls="loadout">Loadout</button>
 </nav>
 <section id="planner" class="panel">{planner_panel(plan)}</section>
 <section id="character" class="panel" hidden>{character_panel(profile.to_dict(), char_gear)}</section>
 <section id="gear" class="panel" hidden>{gear_panel(gear_demo())}</section>
+<section id="loadout" class="panel" hidden>{loadout_panel(loadout_demo())}</section>
 </section>
 <aside class="side" aria-label="Onibi companion"><div class="badge">Your spirit companion</div><h2>Onibi</h2>
 <iframe id="mascot" title="Animated Onibi cat" sandbox="allow-scripts" src="mascot/mascot.html?state=happy"></iframe>
