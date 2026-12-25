@@ -6,6 +6,9 @@ from inventory import InventoryError, Source
 from gear_rules import analyze_gear, CheckState
 from manual_inventory import read_manual_file
 from character_profile import read_profile_file
+from loadout_budget import read_loadout_file
+from progression import read_progress_file
+from build_brief import build_brief
 from dataclasses import dataclass
 from enum import Enum
 
@@ -27,11 +30,25 @@ def clean(value,limit=60):
     s=" ".join("".join(c if c.isprintable() else " " for c in value).split())
     return s if len(s)<=limit else s[:limit-1]+"…"
 
-def capture_cards(snapshot,profile=None):
+def review_cards(brief):
+    """Preserve the brief's ordered, declared-only priorities in readable cards."""
+    cards=[]
+    for i,row in enumerate(brief["priorities"],1):
+        kind=row["kind"]
+        label={"review":"Review","verify":"Verify","stage":"Stage guidance"}[kind]
+        detail=row["text"]
+        if row["code"]=="capacity-excess":
+            milli=row["minimum_excess_milli"]
+            # Exact decimal formatting: smallest known excess, not guessed cost.
+            amount=f"{milli//1000}.{milli%1000:03d}".rstrip("0").rstrip(".")
+            detail=f"{row['pool']}: at least {amount} over declared capacity. Review allocations."
+        cards.append(Card(f"{i}. {label}",clean(detail,160),Pose.ALERT if kind=="review" else Pose.THINKING))
+    return cards
+
+def capture_cards(snapshot,profile=None,budget=None,progress=None):
     if snapshot.before.source!=Source.MANUAL:
         raise InventoryError("Only explicit manual capture input is supported")
-    if profile is not None:
-        profile.assert_bound_to(snapshot)
+    brief=build_brief(snapshot,profile,budget,progress)
     if not snapshot.ready_for_comparison:
         return (Card("Capture incomplete","No equipment advice. Reload a complete matching capture.",Pose.ALERT),)
     checked=analyze_gear(snapshot,profile=profile)
@@ -40,6 +57,7 @@ def capture_cards(snapshot,profile=None):
     by_id={i.instance_id:i for i in snapshot.items}
     equipped=[(slot,by_id[o.value]) for slot,o in snapshot.equipped if o.value is not None]
     cards=[Card("Local inventory",f"{len(snapshot.items)} owned items · {len(equipped)} equipped. Revision {clean(str(snapshot.before.revision),20)}. Not live.",Pose.IDLE)]
+    cards.extend(review_cards(brief))
     counts=checked["set_counts"]
     for row in counts["known"]:
         name=clean(row["id"],36)
@@ -72,16 +90,18 @@ def capture_cards(snapshot,profile=None):
     return tuple(cards)
 
 class CaptureModel:
-    """One explicit local file pair, read on startup and explicit reload only.
+    """Explicit local files, read on startup and explicit reload only.
 
     Do not merge old and new captures, reuse a stale revision or fall back
     to fictional advice when an input is invalid. Reopen for a new identity.
     """
     banner="ONIBI  /  LOCAL CAPTURE - NOT LIVE"
     next_label="Next card"
-    def __init__(self,path:Path,profile_path:Path|None=None):
+    def __init__(self,path:Path,profile_path:Path|None=None,loadout_path:Path|None=None,progress_path:Path|None=None):
         self.path=path
         self.profile_path=profile_path
+        self.loadout_path=loadout_path
+        self.progress_path=progress_path
         self._accepted=None
         self.cards=()
         self.index=0
@@ -100,9 +120,10 @@ class CaptureModel:
         try:
             snapshot=read_manual_file(self.path)
             profile=read_profile_file(self.profile_path) if self.profile_path is not None else None
-            if profile is not None:
-                profile.assert_bound_to(snapshot)
-            digest=hashlib.sha256(json.dumps([snapshot.to_dict(),profile.to_dict() if profile is not None else None],sort_keys=True).encode("ascii")).digest()
+            budget=read_loadout_file(self.loadout_path) if self.loadout_path is not None else None
+            progress=read_progress_file(self.progress_path) if self.progress_path is not None else None
+            digest=hashlib.sha256(json.dumps([obj.to_dict() if obj is not None else None
+                                             for obj in (snapshot,profile,budget,progress)],sort_keys=True).encode("ascii")).digest()
             if self._accepted is not None:
                 old,digest_old=self._accepted
                 if snapshot.before.identity!=old.identity:
@@ -111,7 +132,7 @@ class CaptureModel:
                     raise InventoryError("Stale capture")
                 if snapshot.before.revision==old.revision and digest!=digest_old:
                     raise InventoryError("Capture changed without a new revision")
-            self.cards=capture_cards(snapshot,profile)
+            self.cards=capture_cards(snapshot,profile,budget,progress)
             self._accepted=(snapshot.before,digest)
         except (InventoryError,OSError):
             # Do not expose local path, document contents, private IDs, or

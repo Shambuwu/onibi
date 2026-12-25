@@ -71,7 +71,7 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
         body.pack(fill="x", pady=6)
         art = tk.Label(body, bg="#171519", image=images["idle"][0], borderwidth=0)
         art.pack(side="left")
-        content = tk.Frame(body, bg="#171519", width=248 if capture_mode else 220, height=148 if capture_mode else 124)
+        content = tk.Frame(body, bg="#171519", width=248 if capture_mode else 220, height=168 if capture_mode else 124)
         content.pack(side="left", padx=(8, 0))
         content.pack_propagate(False)
         title = tk.Label(content, bg="#171519", fg="#f4e3c5", font=("Segoe UI", 13, "bold"),
@@ -170,6 +170,8 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                     if (not capture_mode and model.card.pose is not Pose.HAPPY) or title.cget("text") != model.card.title:
                         raise CompanionError("Card navigation failed")
                     if capture_mode:
+                        if "at least 2.5 over" not in detail.cget("text") or model.card.pose is not Pose.ALERT:
+                            raise CompanionError("Build priority not displayed")
                         if test_reload is None or reload_button is None:
                             raise CompanionError("Capture test fixture unavailable")
                         test_reload(False)
@@ -221,16 +223,22 @@ def self_test_capture():
     from tempfile import TemporaryDirectory
     from pathlib import Path
     from dataclasses import replace
-    from inventory import synthetic_demo, Source
+    from inventory import Source
+    from build_brief import brief_fixture
     with TemporaryDirectory() as folder:
         path=Path(folder)/"capture.json"
-        snap=synthetic_demo()
+        profile_path=Path(folder)/"profile.json"
+        loadout_path=Path(folder)/"loadout.json"
+        progress_path=Path(folder)/"progress.json"
+        snap,profile,budget,progress=brief_fixture()
         stamp=replace(snap.before,source=Source.MANUAL)
         def write_revision(n):
             new=replace(stamp,revision=n)
             path.write_text(json.dumps(replace(snap,before=new,after=new).to_dict()),encoding="utf-8")
+            for p,obj in ((profile_path,profile),(loadout_path,budget),(progress_path,progress)):
+                p.write_text(json.dumps(replace(obj,stamp=new).to_dict()),encoding="utf-8")
         write_revision(1)
         def mutate(valid):
             if valid: write_revision(2)
             else: path.write_text("invalid",encoding="utf-8")
-        return launch_companion(self_test=True,model=CaptureModel(path),test_reload=mutate)
+        return launch_companion(self_test=True,model=CaptureModel(path,profile_path,loadout_path,progress_path),test_reload=mutate)

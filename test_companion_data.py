@@ -94,3 +94,79 @@ class CaptureTests(unittest.TestCase):
         self.assertNotIn("\n",detail)
         self.assertNotIn("\x01",detail)
         self.assertLess(len(detail),120)
+
+class BriefCaptureTests(unittest.TestCase):
+    def setUp(self):
+        from build_brief import brief_fixture
+        self.temp=TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.paths=[Path(self.temp.name)/f"{name}.json" for name in ("inventory","profile","loadout","progress")]
+        self.fixture=brief_fixture()
+        self.write(1)
+
+    def write(self,revision):
+        snap,profile,budget,progress=self.fixture
+        stamp=replace(snap.before,source=Source.MANUAL,revision=revision)
+        self.objects=[replace(snap,before=stamp,after=stamp)]+[replace(obj,stamp=stamp) for obj in (profile,budget,progress)]
+        for p,obj in zip(self.paths,self.objects):
+            p.write_text(json.dumps(obj.to_dict()),encoding="utf-8")
+
+    def test_priority_order_and_declared_capacity(self):
+        m=CaptureModel(*self.paths)
+        self.assertIn("Not live",m.card.detail)
+        self.assertIn("at least 2.5 over",m.cards[1].detail)
+        self.assertEqual(m.cards[1].pose,Pose.ALERT)
+        self.assertIn("4 short",m.cards[2].detail)
+        stage=[i for i,c in enumerate(m.cards) if "Stage guidance" in c.title]
+        self.assertTrue(stage)
+        self.assertTrue(all(i>2 for i in stage))
+        self.assertFalse(any("guardian-secondary" in c.detail for c in m.cards))
+
+    def test_auxiliary_same_revision_mutation_and_recovery(self):
+        m=CaptureModel(*self.paths)
+        for i in (2,3):
+            with self.subTest(i=i):
+                obj=self.objects[i]
+                if i==2:
+                    obj=replace(obj,pools=tuple(replace(p,capacity_milli=O(100000)) if p.pool.value=="onmyo" else p for p in obj.pools))
+                else:
+                    obj=replace(obj,depths_cleared=O(3))
+                self.paths[i].write_text(json.dumps(obj.to_dict()),encoding="utf-8")
+                self.assertEqual(m.reload().title,"Capture withheld")
+                self.assertEqual(len(m.cards),1)
+                self.paths[i].write_text(json.dumps(self.objects[i].to_dict()),encoding="utf-8")
+                self.assertEqual(m.reload().title,"Local inventory")
+
+    def test_auxiliary_mismatch_clears_and_new_revision_restores(self):
+        m=CaptureModel(*self.paths)
+        self.write(2)
+        for i in (2,3):
+            with self.subTest(i=i):
+                obj=self.objects[i]
+                self.paths[i].write_text(json.dumps(replace(obj,stamp=replace(obj.stamp,revision=1)).to_dict()),encoding="utf-8")
+                self.assertEqual(m.reload().title,"Capture withheld")
+                self.assertEqual(len(m.cards),1)
+                self.paths[i].write_text(json.dumps(obj.to_dict()),encoding="utf-8")
+                self.assertIn("Revision 2",m.reload().detail)
+
+    def test_invalid_auxiliary_never_displays_old_advice(self):
+        m=CaptureModel(*self.paths)
+        self.paths[2].write_text("invalid",encoding="utf-8")
+        self.assertEqual(m.reload().title,"Capture withheld")
+        self.assertEqual(len(m.cards),1)
+
+    def test_mismatched_progress_on_partial_capture_not_ignored(self):
+        snap,profile,budget,progress=self.objects
+        from inventory import InventoryError
+        with self.assertRaises(InventoryError):
+            capture_cards(replace(snap,coverage=Coverage.PARTIAL),profile,budget,
+                          replace(progress,stamp=replace(progress.stamp,revision=99)))
+
+    def test_cli_wires_auxiliary_paths(self):
+        from unittest.mock import patch
+        import onibi
+        with patch("companion_window.launch_companion",return_value={"status":"closed"}) as launch:
+            self.assertEqual(onibi.main(["companion-capture",str(self.paths[0]),"--profile",str(self.paths[1]),
+                                        "--loadout",str(self.paths[2]),"--progress",str(self.paths[3])]),0)
+            model=launch.call_args.kwargs["model"]
+            self.assertIn("at least 2.5 over",model.cards[1].detail)
