@@ -36,3 +36,13 @@ class PackageTests(unittest.TestCase):
             fetch_notice(url,p,open_url=fetch,sleep=waits.append)
             self.assertEqual(p.read_bytes(),b"license "*30)
             self.assertEqual(calls,[url]*3);self.assertEqual(waits,[2,4])
+
+    def test_pinned_notice_verification(self):
+        from prepare_public_package import verified_notice,NOTICE_DIR
+        with TemporaryDirectory() as d:
+            target=Path(d)/"license.rst"
+            src=NOTICE_DIR/"CPython-3.12.10.rst"
+            verified_notice(src,target,"341832873fd316a37927e79385093fbbfd40a467428480835fe435a80cadf4e5")
+            self.assertEqual(target.read_bytes(),src.read_bytes())
+            with self.assertRaises(ValueError):
+                verified_notice(src,target,"0"*64)
