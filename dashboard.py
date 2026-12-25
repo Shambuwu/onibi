@@ -214,6 +214,7 @@ def soul_panel(result: dict) -> str:
                   f'{" · short "+h(r["deficit"]) if r["deficit"] else ""}</strong></li>' for r in result["costs"])
     changes="".join(f'<li><span>{h(e)}</span><strong>Removed text</strong></li>' for e in effects["removed"] or [])
     changes+="".join(f'<li><span>{h(e)}</span><strong>Added text</strong></li>' for e in effects["added"] or [])
+    inheritance=result["inheritance"]
     def pair(key):
         row=fields.get(key)
         return f'{obs_text(row["before"])} → {obs_text(row["after"])}' if row else "Unknown"
@@ -228,6 +229,12 @@ def soul_panel(result: dict) -> str:
     </div>
     <h3>Declared resource costs</h3><ul class="requirements" id="soul-costs">{costs or "<li>Unknown</li>"}</ul>
     <h3>Effect text differences</h3><ul class="requirements" id="soul-effects">{changes or "<li>Unknown or no declared difference</li>"}</ul>
+    <h3>Declared inheritance evidence</h3>
+    <ul class="requirements" id="soul-inheritance">
+      <li><span>Declared marker: {h(inheritance["kind"] or "Unknown")}</span><strong>{h(inheritance["status"].replace("-"," ").capitalize())}</strong></li>
+      <li><span>{h(inheritance["donor_text"] or "Unknown donor effect")}</span><strong>{h(inheritance["output_value"] or "Unknown outcome")}</strong></li>
+      <li><span>Declared replacement</span><strong>{h(inheritance["target_text"] or "Not specified")}</strong></li>
+    </ul>
     <div class="note">A higher level does not make the trade worthwhile. Verify donor value and inheritance rules; no game operation was performed.</div>
     """
 
