@@ -1,4 +1,4 @@
-"""Onibi 0.1.19: offline build-advisor scaffold, not a game decoder."""
+"""Onibi 0.1.20: offline build-advisor scaffold, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -26,7 +26,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.19"
+VERSION = "0.1.20"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -392,10 +392,54 @@ def reference_self_test(backend):
             child.stdout.close()
 
 
+def record_fixture_process():
+    import struct
+    buf=C.create_string_buffer(4096)
+    data=bytearray(4096)
+    for at,code,level,fam in ((128,"A1B2",123,234),(272,"C3D4",124,235)):
+        data[at:at+2]=bytes.fromhex(code)
+        data[at+6:at+8]=struct.pack("<H",level)
+        data[at+12:at+16]=struct.pack("<I",fam)
+    C.memmove(buf,bytes(data),len(data))
+    print(json.dumps({"address":C.addressof(buf),"length":len(data)}),flush=True)
+    sys.stdin.readline()
+
+
+def record_self_test(backend):
+    from record_observe import Evidence,RecordSample
+    command=[sys.executable,"_record_fixture"] if getattr(sys,"frozen",False) else [sys.executable,os.path.abspath(__file__),"_record_fixture"]
+    child=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    try:
+        line=child.stdout.readline()
+        if not line:
+            raise ProbeError("Record fixture failed")
+        fixture=json.loads(line)
+        with backend.open(child.pid,query_regions=True) as handle:
+            addr=fixture["address"]
+            ev=Evidence(RecordSample("A1B2",123,234),RecordSample("C3D4",124,235))
+            ev.page(addr,backend.read_exact(handle,addr,fixture["length"]))
+            check=ev.verify_exact(backend,handle)
+            out=ev.report()
+            if check["rechecked_catalogue_headers"]!=[1,1] or check["same_region_serialized_stride_pairs"]!=1:
+                raise ProbeError("Record fixture mismatch")
+            return {"status":"pass","fixture":"synthetic-record-child","read_bytes":fixture["length"],**check,**out}
+    finally:
+        if child.stdin:
+            child.stdin.close()
+        try:
+            child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            child.kill();child.wait()
+        if child.stdout:
+            child.stdout.close()
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "reference-self-test", "_reference_fixture", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "reference-self-test", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
+    p.add_argument("--record-a", help="First catalogue hex|level|familiarity hypothesis")
+    p.add_argument("--record-b", help="Second catalogue hex|level|familiarity hypothesis")
     p.add_argument("--diff-a", help="First sample name|level|familiarity|attack|base attack|break|block")
     p.add_argument("--diff-b", help="Second sample with same fields")
     p.add_argument("--offline", action="store_true", help="Confirm your game is offline singleplayer for anchor-observe")
@@ -430,6 +474,35 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     anchor_args=(args.expected_build,args.expected_size,args.anchor_name,args.anchor_level,args.anchor_familiarity,
                  args.anchor_base_attack,args.anchor_break,args.anchor_block)
+    if args.command=="record-observe":
+        if not args.offline or args.expected_build is None or args.expected_size is None or args.record_a is None or args.record_b is None:
+            p.error("record-observe requires --offline, fingerprint and size, --record-a and --record-b")
+        if any(v is not None for v in anchor_args[2:]) or args.segment is not None or args.diff_a is not None or args.diff_b is not None:
+            p.error("Unrelated sample options")
+        from record_observe import parse_record,observe_game_record
+        from anchor_observe import AnchorError
+        try:
+            a,b=parse_record(args.record_a),parse_record(args.record_b)
+            result=observe_game_record(WinReadOnly(),a,b,args.expected_build,args.expected_size,
+                                       select_game=select_game,fingerprint_file=fingerprint_file)
+            print(json.dumps({"version":VERSION,**result}))
+            return 0
+        except (AnchorError,ProbeError,ValueError,OSError) as exc:
+            print(json.dumps({"version":VERSION,"status":"unavailable","reason":str(exc) if not isinstance(exc,OSError) else "Local access error","inventory":"unverified"}))
+            return 2
+    elif args.record_a is not None or args.record_b is not None:
+        p.error("Catalogue hypotheses require record-observe")
+    if args.command=="_record_fixture":
+        record_fixture_process()
+        return 0
+    if args.command=="record-self-test":
+        try:
+            result=record_self_test(WinReadOnly())
+            print(json.dumps({"version":VERSION,**result}))
+            return 0
+        except (ProbeError,ValueError,OSError) as exc:
+            print(json.dumps({"version":VERSION,"status":"unavailable","reason":str(exc)}))
+            return 2
     if args.command in ("diff-observe","reference-observe"):
         if not args.offline or args.expected_build is None or args.expected_size is None or args.diff_a is None or args.diff_b is None:
             p.error("Observation requires --offline, fingerprint and size, --diff-a and --diff-b")
