@@ -1,4 +1,4 @@
-"""Onibi 0.1.2: Windows read-only acquisition preflight, not a game decoder."""
+"""Onibi 0.1.3: Windows read-only acquisition preflight, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -13,7 +13,9 @@ from contextlib import contextmanager
 from pathlib import Path, PureWindowsPath
 from typing import Iterator
 
-VERSION = "0.1.2"
+from inventory import synthetic_demo
+
+VERSION = "0.1.3"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -197,11 +199,15 @@ def self_test(backend) -> dict:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "_fixture"])
     p.add_argument("--fingerprint", action="store_true", help="For probe only: SHA-256 executable identity, no file content or path output")
     args = p.parse_args(argv)
     if args.fingerprint and args.command != "probe":
         p.error("--fingerprint requires probe")
+    if args.command == "inventory-demo":
+        print(json.dumps({"version": VERSION, "status": "synthetic-demo", "read_bytes": 0,
+                          "inventory": synthetic_demo().to_dict()}))
+        return 0
     if args.command == "_fixture":
         fixture_process()
         return 0
