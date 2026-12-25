@@ -1,4 +1,4 @@
-"""Onibi 0.1.3: Windows read-only acquisition preflight, not a game decoder."""
+"""Onibi 0.1.4: Windows read-only acquisition preflight, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -13,9 +13,10 @@ from contextlib import contextmanager
 from pathlib import Path, PureWindowsPath
 from typing import Iterator
 
-from inventory import synthetic_demo
+from inventory import InventoryError, synthetic_demo
+from manual_inventory import manual_template, read_manual_file
 
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -199,11 +200,27 @@ def self_test(backend) -> dict:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "_fixture"])
+    p.add_argument("input_file", nargs="?", help="Explicit local JSON file (inventory-import only)")
     p.add_argument("--fingerprint", action="store_true", help="For probe only: SHA-256 executable identity, no file content or path output")
     args = p.parse_args(argv)
     if args.fingerprint and args.command != "probe":
         p.error("--fingerprint requires probe")
+    if (args.command == "inventory-import") != (args.input_file is not None):
+        p.error("inventory-import requires one local input file; other commands accept none")
+    if args.command == "inventory-template":
+        print(json.dumps(manual_template().to_dict(), indent=2))
+        return 0
+    if args.command == "inventory-import":
+        try:
+            snapshot = read_manual_file(Path(args.input_file))
+            print(json.dumps({"version": VERSION, "status": "manual-import",
+                              "live_verified": False, "read_bytes": 0,
+                              "inventory": snapshot.to_dict()}))
+            return 0
+        except InventoryError as e:
+            print(json.dumps({"version": VERSION, "status": "invalid-manual-input", "reason": str(e)}))
+            return 2
     if args.command == "inventory-demo":
         print(json.dumps({"version": VERSION, "status": "synthetic-demo", "read_bytes": 0,
                           "inventory": synthetic_demo().to_dict()}))
