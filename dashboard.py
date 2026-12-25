@@ -11,6 +11,7 @@ from gear_rules import analyze_gear, gear_demo
 from onibi import VERSION
 from loadout_budget import loadout_demo
 from temper_preview import temper_demo
+from soul_match import soul_demo
 from skill_plan import skill_demo
 from progression import progression_demo, GUIDES, Stage
 
@@ -206,6 +207,30 @@ def skill_panel(result: dict) -> str:
     <div class="note">This route is an example, not a proven game unlock. Command eligibility, hidden drops, and actual usability remain unverified.</div>
     """
 
+def soul_panel(result: dict) -> str:
+    fields={f["field"]:f for f in result["fields"]}
+    effects=result["effects"] or {"removed":None,"added":None}
+    costs="".join(f'<li><span>{h(r["id"])}</span><strong>{h(r["required"])} required / {h(r["available"])} owned'
+                  f'{" · short "+h(r["deficit"]) if r["deficit"] else ""}</strong></li>' for r in result["costs"])
+    changes="".join(f'<li><span>{h(e)}</span><strong>Removed text</strong></li>' for e in effects["removed"] or [])
+    changes+="".join(f'<li><span>{h(e)}</span><strong>Added text</strong></li>' for e in effects["added"] or [])
+    def pair(key):
+        row=fields.get(key)
+        return f'{obs_text(row["before"])} → {obs_text(row["after"])}' if row else "Unknown"
+    return f"""
+    <p class="eyebrow">08 / SOUL MATCH · FICTIONAL MENU PREVIEW</p>
+    <h2>Check what you would lose</h2>
+    <p>Distinct example base and material. This is a declared preview, not a calculated result.</p>
+    <div class="metrics">
+      <div class="metric"><label>Level</label><strong id="soul-level">{pair("level")}</strong></div>
+      <div class="metric"><label>+ value</label><strong id="soul-plus">{pair("plus_value")}</strong></div>
+      <div class="metric"><label>Material</label><strong>{"Consumed" if result["material_consumed"]["state"]=="observed" and result["material_consumed"]["value"] is True else "Unconfirmed"}</strong><small>Declared outcome; check actual menu</small></div>
+    </div>
+    <h3>Declared resource costs</h3><ul class="requirements" id="soul-costs">{costs or "<li>Unknown</li>"}</ul>
+    <h3>Effect text differences</h3><ul class="requirements" id="soul-effects">{changes or "<li>Unknown or no declared difference</li>"}</ul>
+    <div class="note">A higher level does not make the trade worthwhile. Verify donor value and inheritance rules; no game operation was performed.</div>
+    """
+
 CSS = """
 :root{color-scheme:dark;--ink:#131416;--panel:#1d2123;--line:#393934;--gold:#e4b97b;--cream:#f3e8d7;--muted:#c0b9ac;--teal:#b2e0d1;--amber:#f5c780}
 *{box-sizing:border-box}html{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#141719;color:var(--cream)}
@@ -247,7 +272,8 @@ SCRIPT = """
     loadout: {pose:'alert', text:'The example Onmyo loadout exceeds its declared capacity. The primary Spirit cost is incomplete.'},
     temper: {pose:'thinking', text:'Compare the declared costs first. The expensive example needs more gold and material.'},
     progress: {pose:'idle', text:'Build for your current stage, not an endgame reward that you cannot access yet.'},
-    skills: {pose:'thinking', text:'This fictional route fits its declared points. Learn and assign are separate checks.'}
+    skills: {pose:'thinking', text:'This fictional route fits its declared points. Learn and assign are separate checks.'},
+    soul: {pose:'alert', text:'The example costs too much gold and drops an existing effect. Compare the donor and preview before spending.'}
   };
   const buttons = [...document.querySelectorAll('button[data-view]')];
   function select(view) {
@@ -273,7 +299,7 @@ def render_dashboard() -> str:
 <title>Onibi · Local companion preview</title><style>{CSS}</style></head>
 <body><main>
 <header><h1 class="brand">ONIBI<small>Way of the companion · v{h(VERSION)}</small></h1><span class="status">DEMO ONLY · NOT LIVE</span></header>
-<div class="notice"><b>Offline preview.</b> Seven independent fictional examples. No game process or actual inventory is read.</div>
+<div class="notice"><b>Offline preview.</b> Eight independent fictional examples. No game process or actual inventory is read.</div>
 <div class="layout"><section class="card" aria-label="Build advisor demo">
 <nav aria-label="Example views">
 <button data-view="planner" aria-pressed="true" aria-controls="planner">Set planner</button>
@@ -283,6 +309,7 @@ def render_dashboard() -> str:
 <button data-view="temper" aria-pressed="false" aria-controls="temper">Blacksmith</button>
 <button data-view="progress" aria-pressed="false" aria-controls="progress">Roadmap</button>
 <button data-view="skills" aria-pressed="false" aria-controls="skills">Skills</button>
+<button data-view="soul" aria-pressed="false" aria-controls="soul">Soul Match</button>
 </nav>
 <section id="planner" class="panel">{planner_panel(plan)}</section>
 <section id="character" class="panel" hidden>{character_panel(profile.to_dict(), char_gear)}</section>
@@ -291,6 +318,7 @@ def render_dashboard() -> str:
 <section id="temper" class="panel" hidden>{temper_panel(temper_demo())}</section>
 <section id="progress" class="panel" hidden>{progress_panel(progression_demo())}</section>
 <section id="skills" class="panel" hidden>{skill_panel(skill_demo())}</section>
+<section id="soul" class="panel" hidden>{soul_panel(soul_demo())}</section>
 </section>
 <aside class="side" aria-label="Onibi companion"><div class="badge">Your spirit companion</div><h2>Onibi</h2>
 <iframe id="mascot" title="Animated Onibi cat" sandbox="allow-scripts" src="mascot/mascot.html?state=happy"></iframe>
