@@ -36,6 +36,21 @@ class RecordTests(unittest.TestCase):
         self.assertFalse(r["live_layout_verified"])
         self.assertNotIn("A1B2",json.dumps(r))
         self.assertNotIn("address",json.dumps(r))
+    def test_contiguous_chunk_boundary_and_unique_counts(self):
+        data=bytearray(8192)
+        for at,s in ((4090,A),(4234,B)):
+            data[at:at+2]=s.code
+            data[at+6:at+8]=struct.pack("<H",s.level)
+            data[at+12:at+16]=struct.pack("<I",s.familiarity)
+        b=Backend(bytes(data))
+        b.regions=lambda handle: iter((Region(BASE,8192,0x1000,0x04,0x20000),))
+        b.region_at=lambda handle,addr: Region(BASE,8192,0x1000,0x04,0x20000)
+        r=run_record(b,0,A,B,budget=8192,now=lambda:0)
+        self.assertEqual(r["items"][0]["catalogue_packed_header_matches"],1)
+        self.assertEqual(r["items"][1]["catalogue_packed_header_matches"],1)
+        self.assertEqual(r["rechecked_catalogue_headers"],[1,1])
+        self.assertEqual(r["same_region_serialized_stride_pairs"],1)
+
     def test_reverse_is_separate_hypothesis(self):
         r=run_record(Backend(page(reversed_order=True)),0,A,B,budget=4096,now=lambda:0)
         self.assertEqual(r["rechecked_catalogue_headers"],[0,0])
