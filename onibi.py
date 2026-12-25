@@ -1,4 +1,4 @@
-"""Onibi 0.1.5: Windows read-only acquisition preflight, not a game decoder."""
+"""Onibi 0.1.6: Windows read-only acquisition preflight, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -15,9 +15,10 @@ from typing import Iterator
 
 from inventory import InventoryError, synthetic_demo
 from gear_rules import analyze_gear, gear_demo
+from character_profile import profile_template, read_profile_file, synthetic_profile_demo
 from manual_inventory import manual_template, read_manual_file
 
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -201,14 +202,17 @@ def self_test(backend) -> dict:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "_fixture"])
-    p.add_argument("input_file", nargs="?", help="Explicit local JSON file (inventory-import or gear-check)")
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "_fixture"])
+    p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file (inventory-import, character-template or gear-check)")
+    p.add_argument("--profile", help="Explicit local character profile JSON file (gear-check only)")
     p.add_argument("--fingerprint", action="store_true", help="For probe only: SHA-256 executable identity, no file content or path output")
     args = p.parse_args(argv)
     if args.fingerprint and args.command != "probe":
         p.error("--fingerprint requires probe")
-    if (args.command in ("inventory-import", "gear-check")) != (args.input_file is not None):
-        p.error("inventory-import and gear-check require one local input file; other commands accept none")
+    if args.profile is not None and args.command != "gear-check":
+        p.error("--profile requires gear-check")
+    if (args.command in ("inventory-import", "gear-check", "character-template")) != (args.input_file is not None):
+        p.error("inventory-import, character-template and gear-check require one local input file; other commands accept none")
     if args.command == "inventory-template":
         print(json.dumps(manual_template().to_dict(), indent=2))
         return 0
@@ -216,13 +220,23 @@ def main(argv=None) -> int:
         print(json.dumps({"version": VERSION, "status": "synthetic-gear-demo",
                           "live_verified": False, "read_bytes": 0, "gear": gear_demo()}))
         return 0
-    if args.command in ("inventory-import", "gear-check"):
+    if args.command == "character-demo":
+        snapshot, profile = synthetic_profile_demo()
+        print(json.dumps({"version": VERSION, "status": "synthetic-character-demo",
+                          "live_verified": False, "read_bytes": 0,
+                          "profile": profile.to_dict(), "gear": analyze_gear(snapshot, profile=profile)}))
+        return 0
+    if args.command in ("inventory-import", "gear-check", "character-template"):
         try:
             snapshot = read_manual_file(Path(args.input_file))
+            if args.command == "character-template":
+                print(json.dumps(profile_template(snapshot).to_dict(), indent=2))
+                return 0
             if args.command == "gear-check":
+                profile = read_profile_file(Path(args.profile)) if args.profile is not None else None
                 print(json.dumps({"version": VERSION, "status": "manual-gear-check",
                                   "live_verified": False, "read_bytes": 0,
-                                  "gear": analyze_gear(snapshot)}))
+                                  "gear": analyze_gear(snapshot, profile=profile)}))
                 return 0
             print(json.dumps({"version": VERSION, "status": "manual-import",
                               "live_verified": False, "read_bytes": 0,
