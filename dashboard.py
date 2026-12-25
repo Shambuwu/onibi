@@ -7,6 +7,7 @@ from pathlib import Path
 
 from character_profile import synthetic_profile_demo
 from gear_planner import planner_demo
+from multi_planner import multi_demo
 from gear_rules import analyze_gear, gear_demo
 from onibi import VERSION
 from loadout_budget import loadout_demo
@@ -61,6 +62,16 @@ def planner_panel(plan: dict) -> str:
     <h3>Proposed equipment change</h3><ul class="changes">{rows}</ul>
     <div class="note"><strong>{h(coverage)}</strong> · {h(plan["nodes"])} candidate checks. This is a structure-only preview, not a damage ranking or confirmed set activation.</div>
     '''
+
+
+def multi_panel(plan: dict) -> str:
+    if plan["candidate_tiers"] is None:
+        return '<h3>Multi-goal plan withheld</h3>'
+    rows="".join(f'<li><span>Priority {h(goal["priority"])} · {h(goal["id"])}</span><span>{range_text(current["effective_pieces"])} → {range_text(proposed["effective_pieces"])}</span><strong id="multi-goal-{h(goal["priority"])}">{h(goal["required"])} target · {"Met (estimate)" if proposed["status"]=="estimated-active" else "Unconfirmed"}</strong></li>' for goal,current,proposed in zip(plan["goals"],plan["current_tiers"],plan["candidate_tiers"]))
+    changes="".join(f'<li><span class="slot">{h(c["slot"].replace("_"," ").title())}</span><span>{fixture_name(c["from"])}</span><b>→</b><strong>{fixture_name(c["to"])}</strong></li>' for c in plan["changes"]) or '<li>No changes</li>'
+    label="All example goals reached (estimate)" if plan["all_goals_estimated_met"] else "Some goals unconfirmed or below target"
+    coverage="Structural search complete" if plan["search_complete"] else "Budget-limited; best tested only"
+    return f'<h3>Combine set and Grace · separate fictional loadout</h3><div class="note"><strong id="multi-status">{label}</strong> · {h(coverage)}. Earlier goals take priority; only confirmed lower bounds count.</div><ul class="requirements">{rows}</ul><h3 id="multi-swaps">{len(plan["changes"])} proposed changes</h3><ul class="changes">{changes}</ul>'
 
 
 def character_panel(profile: dict, gear: dict) -> str:
@@ -354,7 +365,7 @@ def render_dashboard() -> str:
 <title>Onibi · Local companion preview</title><style>{CSS}</style></head>
 <body><main>
 <header><h1 class="brand">ONIBI<small>Way of the companion · v{h(VERSION)}</small></h1><span class="status">DEMO ONLY · NOT LIVE</span></header>
-<div class="notice"><b>Offline preview.</b> Ten independent fictional examples. No game process or actual inventory is read.</div>
+<div class="notice"><b>Offline preview.</b> Ten independent fictional views. No game process or actual inventory is read.</div>
 <div class="layout"><section class="card" aria-label="Build advisor demo">
 <nav aria-label="Example views">
 <button data-view="planner" aria-pressed="true" aria-controls="planner">Set planner</button>
@@ -368,7 +379,7 @@ def render_dashboard() -> str:
 <button data-view="forge" aria-pressed="false" aria-controls="forge">Forge</button>
 <button data-view="remodel" aria-pressed="false" aria-controls="remodel">Remodel</button>
 </nav>
-<section id="planner" class="panel">{planner_panel(plan)}</section>
+<section id="planner" class="panel">{planner_panel(plan)}{multi_panel(multi_demo())}</section>
 <section id="character" class="panel" hidden>{character_panel(profile.to_dict(), char_gear)}</section>
 <section id="gear" class="panel" hidden>{gear_panel(gear_demo())}</section>
 <section id="loadout" class="panel" hidden>{loadout_panel(loadout_demo())}</section>

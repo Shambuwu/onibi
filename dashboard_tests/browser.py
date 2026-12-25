@@ -54,6 +54,8 @@ class DashboardBrowser(unittest.TestCase):
         p = self.page
         self.assertTrue(p.locator("#planner").is_visible())
         self.assertEqual(p.locator("#candidate-tier").inner_text(), "3 / 3")
+        self.assertEqual(p.locator("#multi-swaps").inner_text(),"2 proposed changes")
+        self.assertEqual(p.locator("#multi-status").inner_text(),"All example goals reached (estimate)")
         self.assertEqual(p.locator("#swap-count").inner_text(), "1")
         self.assert_pose("happy")
         p.get_by_role("button", name="Attributes").click()

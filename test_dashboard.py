@@ -11,6 +11,8 @@ class DashboardTests(unittest.TestCase):
         self.assertIn('id="current-tier">2 / 3', html)
         self.assertIn('id="candidate-tier">3 / 3', html)
         self.assertIn('id="swap-count">1', html)
+        self.assertIn('id="multi-status">All example goals reached (estimate)',html)
+        self.assertIn('id="multi-swaps">2 proposed changes',html)
         self.assertIn("4 points short", html)
         self.assertIn('id="weight-ratio">70%', html)
         self.assertIn('id="agility">B', html)
@@ -37,7 +39,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("2 points short",html)
         self.assertIn("0 bytes", html)
         self.assertIn("connect-src 'none'", html)
-        self.assertIn("Ten independent fictional examples", html)
+        self.assertIn("Ten independent fictional views", html)
         self.assertNotIn('src="http', html)
 
     def test_safe_text(self):
