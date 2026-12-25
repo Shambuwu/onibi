@@ -1,20 +1,22 @@
-"""Onibi 0.1.1: Windows read-only acquisition preflight, not a game decoder."""
+"""Onibi 0.1.2: Windows read-only acquisition preflight, not a game decoder."""
 from __future__ import annotations
 
 import argparse
 import ctypes as C
+import hashlib
 from ctypes import wintypes as W
 import json
 import os
 import subprocess
 import sys
 from contextlib import contextmanager
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from typing import Iterator
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 GAME = "nioh2.exe"
 MAX_READ = 4096
+MAX_EXE_BYTES = 512 * 1024 * 1024
 PROCESS_VM_READ = 0x0010
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 ACCESS = PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION
@@ -103,12 +105,15 @@ class WinReadOnly:
         finally:
             self.k.CloseHandle(handle)
 
-    def image_name(self, handle) -> str:
+    def image_path(self, handle) -> str:
         size = W.DWORD(32768)
         buf = C.create_unicode_buffer(size.value)
         if not self.k.QueryFullProcessImageNameW(handle, 0, buf, C.byref(size)):
             raise self.error("Executable identity query")
-        return PureWindowsPath(buf.value).name
+        return buf.value
+
+    def image_name(self, handle) -> str:
+        return PureWindowsPath(self.image_path(handle)).name
 
     def read_exact(self, handle, address: int, length: int) -> bytes:
         check_read(address, length)
@@ -121,13 +126,42 @@ class WinReadOnly:
         return buf.raw
 
 
-def probe_game(backend) -> dict:
+def fingerprint_file(path: Path) -> dict:
+    """Return local build identity without copying executable bytes or path."""
+    if path.name.casefold() != GAME:
+        raise ProbeError("Fingerprint target is not Nioh 2")
+    def identity(info):
+        return (info.st_size, info.st_mtime_ns, info.st_ino, info.st_dev)
+    sha = hashlib.sha256()
+    read = 0
+    with path.open("rb") as f:
+        start = os.fstat(f.fileno())
+        if not 0 < start.st_size <= MAX_EXE_BYTES:
+            raise ProbeError("Executable size outside fingerprint budget")
+        while chunk := f.read(1024 * 1024):
+            read += len(chunk)
+            if read > start.st_size:
+                raise ProbeError("Executable changed during fingerprint")
+            sha.update(chunk)
+        end = os.fstat(f.fileno())
+        if read != start.st_size or identity(start) != identity(end) or identity(end) != identity(path.stat()):
+            raise ProbeError("Executable changed during fingerprint")
+    return {"executable_size": read, "executable_sha256": sha.hexdigest()}
+
+
+def probe_game(backend, fingerprint=False) -> dict:
     """Open exact game identity only. No addresses are known or read yet."""
     pid = select_game(backend.processes())
     with backend.open(pid) as handle:
         if backend.image_name(handle).casefold() != GAME:
             raise ProbeError("Target changed; stopping")
-        return {"status": "access-ready", "game": GAME, "inventory": "unverified", "read_bytes": 0}
+        result = {"status": "access-ready", "game": GAME, "inventory": "unverified", "read_bytes": 0}
+        if fingerprint:
+            image_path = backend.image_path(handle)
+            result["build"] = fingerprint_file(Path(image_path))
+            if backend.image_path(handle) != image_path or backend.image_name(handle).casefold() != GAME:
+                raise ProbeError("Target changed during fingerprint")
+        return result
 
 
 def fixture_process() -> None:
@@ -164,16 +198,22 @@ def self_test(backend) -> dict:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("command", choices=["probe", "self-test", "_fixture"])
+    p.add_argument("--fingerprint", action="store_true", help="For probe only: SHA-256 executable identity, no file content or path output")
     args = p.parse_args(argv)
+    if args.fingerprint and args.command != "probe":
+        p.error("--fingerprint requires probe")
     if args.command == "_fixture":
         fixture_process()
         return 0
     try:
         backend = WinReadOnly()
-        result = probe_game(backend) if args.command == "probe" else self_test(backend)
+        result = probe_game(backend, args.fingerprint) if args.command == "probe" else self_test(backend)
         print(json.dumps({"version": VERSION, **result}))
         return 0
-    except (ProbeError, OSError, ValueError) as e:
+    except OSError as e:
+        print(json.dumps({"version": VERSION, "status": "unavailable", "reason": f"Local system or file access error ({e.errno})"}))
+        return 2
+    except (ProbeError, ValueError) as e:
         print(json.dumps({"version": VERSION, "status": "unavailable", "reason": str(e)}))
         return 2
 
