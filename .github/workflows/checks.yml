@@ -37,6 +37,8 @@ jobs:
         run: |
           python companion_smoke.py .\dist\Onibi\Onibi.exe
           if ($LASTEXITCODE -ne 0) { throw "Packaged floating companion failed" }
+          $ref = & .\dist\Onibi\Onibi.exe reference-self-test | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $ref.status -ne "pass" -or $ref.fixture -ne "synthetic-reference-child" -or $ref.shared_pair_profile_count -lt 1 -or $ref.live_layout_verified -ne $false) { throw "Packaged reference self-test failed" }
           $diff = & .\dist\Onibi\Onibi.exe diff-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $diff.status -ne "pass" -or $diff.fixture -ne "synthetic-differential-child" -or $diff.confirmed_dynamic_fields.Count -ne 7 -or $diff.live_layout_verified -ne $false) { throw "Packaged differential self-test failed" }
           $anchor = & .\dist\Onibi\Onibi.exe anchor-self-test | ConvertFrom-Json
@@ -169,7 +171,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.18-win64
+          name: Onibi-0.1.19-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -189,7 +191,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.18-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.19-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'dashboard.html'))) { throw 'Companion dashboard missing' }
@@ -198,6 +200,8 @@ jobs:
           if (!(Test-Path (Join-Path $target 'mascot\mascot.html'))) { throw 'Mascot asset missing' }
           python companion_smoke.py (Join-Path $target 'Onibi.exe')
           if ($LASTEXITCODE -ne 0) { throw 'Installed floating companion failed' }
+          $ref = & (Join-Path $target 'Onibi.exe') reference-self-test | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $ref.status -ne 'pass' -or $ref.fixture -ne 'synthetic-reference-child' -or $ref.shared_pair_profile_count -lt 1 -or $ref.live_layout_verified -ne $false) { throw 'Installed reference self-test failed' }
           $diff = & (Join-Path $target 'Onibi.exe') diff-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $diff.status -ne 'pass' -or $diff.fixture -ne 'synthetic-differential-child' -or $diff.confirmed_dynamic_fields.Count -ne 7 -or $diff.live_layout_verified -ne $false) { throw 'Installed differential self-test failed' }
           $anchor = & (Join-Path $target 'Onibi.exe') anchor-self-test | ConvertFrom-Json
@@ -326,8 +330,8 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.18-Setup
-          path: release/Onibi-0.1.18-Setup.exe
+          name: Onibi-0.1.19-Setup
+          path: release/Onibi-0.1.19-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04
