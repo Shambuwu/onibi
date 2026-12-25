@@ -11,6 +11,7 @@ from gear_rules import analyze_gear, gear_demo
 from onibi import VERSION
 from loadout_budget import loadout_demo
 from temper_preview import temper_demo
+from remodel_preview import remodel_demo
 from forge_recipe import forge_demo
 from soul_match import soul_demo
 from skill_plan import skill_demo
@@ -261,6 +262,28 @@ def forge_panel(result: dict) -> str:
     <div class="note">Possible outcomes are not guarantees. Roll probability and expected attempts are unknown. No item or currency was spent.</div>
     """
 
+def remodel_panel(result: dict) -> str:
+    weapon,armor=result["weapon"],result["armor"]
+    rows="".join(f'<li><span>{h(r["attribute"].title())}</span><strong>{obs_text(r["before"])} → {obs_text(r["after"])}</strong></li>'
+                 for r in weapon["scaling"] or [])
+    def pair(row):
+        return f'{obs_text(row["before"])} → {obs_text(row["after"])}' if row else "Unknown"
+    reqs=armor["requirements"]["after"]
+    reqtext="; ".join(f'{h(r["attribute"].title())}: {h(r["points_short"])} points short' for r in reqs["requirements"] if r["status"]=="below-minimum")
+    return f"""
+    <p class="eyebrow">10 / REMODEL · TWO FICTIONAL MENU PREVIEWS</p>
+    <h2>Compare the tradeoff</h2>
+    <p>These are separate examples from declared display values, not calculated combat damage.</p>
+    <h3>Weapon scaling</h3><ul class="requirements" id="remodel-scaling">{rows}</ul>
+    <div class="metrics">
+      <div class="metric"><label>Displayed attack</label><strong id="remodel-attack">{pair(weapon["attack"])}</strong></div>
+      <div class="metric"><label>Displayed defense</label><strong id="remodel-defense">{pair(armor["defense"])}</strong></div>
+      <div class="metric"><label>Armor weight</label><strong id="remodel-weight">{milli(armor["weight_milli"]["before"]["value"])} → {milli(armor["weight_milli"]["after"]["value"])}</strong></div>
+    </div>
+    <h3>Projected armor effect requirements</h3><p id="remodel-req">{reqtext or "Unknown"}</p>
+    <div class="note">Higher displayed values do not prove a stronger build. Requirements may deactivate effects; no equip prohibition or actual remodel is asserted.</div>
+    """
+
 CSS = """
 :root{color-scheme:dark;--ink:#131416;--panel:#1d2123;--line:#393934;--gold:#e4b97b;--cream:#f3e8d7;--muted:#c0b9ac;--teal:#b2e0d1;--amber:#f5c780}
 *{box-sizing:border-box}html{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#141719;color:var(--cream)}
@@ -304,7 +327,8 @@ SCRIPT = """
     progress: {pose:'idle', text:'Build for your current stage, not an endgame reward that you cannot access yet.'},
     skills: {pose:'thinking', text:'This fictional route fits its declared points. Learn and assign are separate checks.'},
     soul: {pose:'alert', text:'The example costs too much gold and drops an existing effect. Compare the donor and preview before spending.'},
-    forge: {pose:'alert', text:'One fictional attempt fits, but three attempts would eat into the declared gold and material reserve.'}
+    forge: {pose:'alert', text:'One fictional attempt fits, but three attempts would eat into the declared gold and material reserve.'},
+    remodel: {pose:'thinking', text:'The example armor gains displayed defense but adds weight and an unmet requirement. Compare both before spending.'}
   };
   const buttons = [...document.querySelectorAll('button[data-view]')];
   function select(view) {
@@ -330,7 +354,7 @@ def render_dashboard() -> str:
 <title>Onibi · Local companion preview</title><style>{CSS}</style></head>
 <body><main>
 <header><h1 class="brand">ONIBI<small>Way of the companion · v{h(VERSION)}</small></h1><span class="status">DEMO ONLY · NOT LIVE</span></header>
-<div class="notice"><b>Offline preview.</b> Nine independent fictional examples. No game process or actual inventory is read.</div>
+<div class="notice"><b>Offline preview.</b> Ten independent fictional examples. No game process or actual inventory is read.</div>
 <div class="layout"><section class="card" aria-label="Build advisor demo">
 <nav aria-label="Example views">
 <button data-view="planner" aria-pressed="true" aria-controls="planner">Set planner</button>
@@ -342,6 +366,7 @@ def render_dashboard() -> str:
 <button data-view="skills" aria-pressed="false" aria-controls="skills">Skills</button>
 <button data-view="soul" aria-pressed="false" aria-controls="soul">Soul Match</button>
 <button data-view="forge" aria-pressed="false" aria-controls="forge">Forge</button>
+<button data-view="remodel" aria-pressed="false" aria-controls="remodel">Remodel</button>
 </nav>
 <section id="planner" class="panel">{planner_panel(plan)}</section>
 <section id="character" class="panel" hidden>{character_panel(profile.to_dict(), char_gear)}</section>
@@ -352,6 +377,7 @@ def render_dashboard() -> str:
 <section id="skills" class="panel" hidden>{skill_panel(skill_demo())}</section>
 <section id="soul" class="panel" hidden>{soul_panel(soul_demo())}</section>
 <section id="forge" class="panel" hidden>{forge_panel(forge_demo())}</section>
+<section id="remodel" class="panel" hidden>{remodel_panel(remodel_demo())}</section>
 </section>
 <aside class="side" aria-label="Onibi companion"><div class="badge">Your spirit companion</div><h2>Onibi</h2>
 <iframe id="mascot" title="Animated Onibi cat" sandbox="allow-scripts" src="mascot/mascot.html?state=happy"></iframe>
