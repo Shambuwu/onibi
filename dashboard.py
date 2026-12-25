@@ -13,6 +13,7 @@ from onibi import VERSION
 from loadout_budget import loadout_demo
 from core_planner import core_demo
 from core_fusion import fusion_demo
+from build_brief import brief_demo
 from temper_preview import temper_demo
 from remodel_preview import remodel_demo
 from forge_recipe import forge_demo
@@ -154,6 +155,12 @@ def loadout_panel(result: dict) -> str:
     <h2>Respect your capacity</h2>
     <p>Each readying or attunement allocation has its own cost. Jutsu charges and Anima are separate resources.</p>
     <h3>Used / declared capacity</h3><ul class="requirements">{"".join(rows)}</ul>
+    <h3>Build review · separate fictional capture</h3>
+    <ul class="requirements">
+    <li><span>First verify capacity</span><strong id="brief-capacity">{h(milli(brief_demo()["priorities"][0]["minimum_excess_milli"]))} Onmyo units over</strong></li>
+    <li><span>Review effect minimum</span><strong id="brief-attribute">{h(brief_demo()["attribute_minima"][0]["points_short"])} Skill points short</strong></li>
+    </ul>
+    <p>Known arithmetic issues are shown first, missing evidence next, stage guidance last. No overall readiness score.</p>
     <h3>Soul Core attunement example</h3>
     <ul class="requirements">
       <li><span>Alternative primary spirit cores</span><strong id="core-plan">{sum(g["proposed_estimated_met"] for g in core["goals"])} / {len(core["goals"])} goals · {milli(core["proposed_cost_milli"])} / {milli(core["capacity_milli"])}</strong></li>
