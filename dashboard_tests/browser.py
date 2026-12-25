@@ -80,6 +80,11 @@ class DashboardBrowser(unittest.TestCase):
         p.locator("#road-depths summary").click()
         self.assertIn("Depths 30", p.locator("#road-depths").inner_text())
         self.assert_pose("idle")
+        p.get_by_role("button", name="Skills").click()
+        self.assertEqual(p.locator("#skill-route").inner_text(),"Declared route found")
+        self.assertIn("3 points",p.locator("#skill-spent").inner_text())
+        self.assertIn("Assigned unlearned",p.locator("#skill-commands").inner_text())
+        self.assert_pose("thinking")
         p.get_by_role("button", name="Set planner").click()
         self.assert_pose("happy")
         self.assertIn("DEMO ONLY", p.locator(".status").inner_text())
@@ -87,7 +92,7 @@ class DashboardBrowser(unittest.TestCase):
     def test_responsive_no_overflow(self):
         for width in (320,390,768,1100):
             self.page.set_viewport_size({"width":width,"height":760})
-            for label in ("Set planner", "Attributes", "Gear check", "Loadout", "Blacksmith", "Roadmap"):
+            for label in ("Set planner", "Attributes", "Gear check", "Loadout", "Blacksmith", "Roadmap", "Skills"):
                 self.page.get_by_role("button", name=label).click()
                 self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
                                 f"{width}px {label}")
