@@ -43,6 +43,10 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $record.status -ne "pass" -or $record.fixture -ne "synthetic-record-child" -or $record.same_region_serialized_stride_pairs -ne 1 -or $record.live_layout_verified -ne $false) { throw ("Packaged record self-test failed: " + ($record | ConvertTo-Json -Compress -Depth 10)) }
           $ref = & .\dist\Onibi\Onibi.exe reference-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $ref.status -ne "pass" -or $ref.fixture -ne "synthetic-reference-child" -or $ref.shared_pair_profile_count -lt 1 -or $ref.live_layout_verified -ne $false) { throw "Packaged reference self-test failed" }
+          $refFull = & .\dist\Onibi\Onibi.exe full-reference-self-test | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $refFull.status -ne 'pass' -or $refFull.fixture -ne 'synthetic-full-reference-child' -or $refFull.name_pass.coverage_complete -ne $true -or $refFull.reference_pass.coverage_complete -ne $true -or $refFull.live_layout_verified -ne $false) { throw 'Full reference fixture failed' }
+          $session = & .\dist\Onibi\Onibi.exe diagnostic-session-self-test | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $session.status -ne 'pass' -or $session.fixture -ne 'synthetic-session-files' -or $session.measurements -ne 2 -or $session.malformed_request_rejected -ne $true -or $session.live_verified -ne $false) { throw 'Diagnostic session fixture failed' }
           $diff = & .\dist\Onibi\Onibi.exe diff-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $diff.status -ne "pass" -or $diff.fixture -ne "synthetic-differential-child" -or $diff.confirmed_dynamic_fields.Count -ne 7 -or $diff.live_layout_verified -ne $false) { throw "Packaged differential self-test failed" }
           $anchor = & .\dist\Onibi\Onibi.exe anchor-self-test | ConvertFrom-Json
@@ -187,7 +191,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.28-win64
+          name: Onibi-0.1.29-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -207,7 +211,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.28-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.29-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'dashboard.html'))) { throw 'Companion dashboard missing' }
@@ -222,6 +226,10 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $record.status -ne 'pass' -or $record.fixture -ne 'synthetic-record-child' -or $record.same_region_serialized_stride_pairs -ne 1 -or $record.live_layout_verified -ne $false) { throw ('Installed record self-test failed: ' + ($record | ConvertTo-Json -Compress -Depth 10)) }
           $ref = & (Join-Path $target 'Onibi.exe') reference-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $ref.status -ne 'pass' -or $ref.fixture -ne 'synthetic-reference-child' -or $ref.shared_pair_profile_count -lt 1 -or $ref.live_layout_verified -ne $false) { throw 'Installed reference self-test failed' }
+          $refFull = & (Join-Path $target 'Onibi.exe') full-reference-self-test | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $refFull.status -ne 'pass' -or $refFull.fixture -ne 'synthetic-full-reference-child' -or $refFull.name_pass.coverage_complete -ne $true -or $refFull.reference_pass.coverage_complete -ne $true -or $refFull.live_layout_verified -ne $false) { throw 'Full reference fixture failed' }
+          $session = & (Join-Path $target 'Onibi.exe') diagnostic-session-self-test | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $session.status -ne 'pass' -or $session.fixture -ne 'synthetic-session-files' -or $session.measurements -ne 2 -or $session.malformed_request_rejected -ne $true -or $session.live_verified -ne $false) { throw 'Diagnostic session fixture failed' }
           $diff = & (Join-Path $target 'Onibi.exe') diff-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $diff.status -ne 'pass' -or $diff.fixture -ne 'synthetic-differential-child' -or $diff.confirmed_dynamic_fields.Count -ne 7 -or $diff.live_layout_verified -ne $false) { throw 'Installed differential self-test failed' }
           $anchor = & (Join-Path $target 'Onibi.exe') anchor-self-test | ConvertFrom-Json
@@ -362,8 +370,8 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.28-Setup
-          path: release/Onibi-0.1.28-Setup.exe
+          name: Onibi-0.1.29-Setup
+          path: release/Onibi-0.1.29-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04
