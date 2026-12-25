@@ -14,7 +14,7 @@ py -3 onibi.py probe
 py -3 -m unittest -v
 ```
 
-Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
+Or download the portable Windows diagnostic artifact from a successful GitHub Actions run (extract the full folder, then run `Onibi.exe self-test` and `Onibi.exe probe` in PowerShell). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
 
 ## Roadmap / validation gates
 
