@@ -3,6 +3,7 @@ import struct
 import unittest
 from anchor_observe import AnchorError,Region
 from familiarity_observe import CandidateScan,run_familiarity,matches
+from record_observe import RecordSample
 BASE=8192
 
 class Backend:
@@ -74,3 +75,53 @@ class FamiliarityTests(unittest.TestCase):
     def test_incomplete_baseline_reports_bounds(self):
         r=run_familiarity(Backend(),None,123,lambda prev,p:None,now=lambda:0,budget=4096)
         self.assertFalse(r["baseline"]["coverage_complete"])
+
+class RecordBindingTests(unittest.TestCase):
+    def fixture(self):
+        b=Backend()
+        b.data[4080:4082]=bytes.fromhex("A1B2")
+        struct.pack_into("<H",b.data,4086,84)
+        return b
+    def test_exact_persistent_header_and_initial_value(self):
+        b=self.fixture()
+        def confirm(prev,p):
+            value=(135,149)[p-1];b.change(value,38);return value
+        r=run_familiarity(b,None,123,confirm,record=RecordSample("A1B2",84,123),now=lambda:0)
+        self.assertEqual(r["initial_display"],123)
+        self.assertEqual(r["record_binding"]["baseline"],{"catalogue":1,"reversed":0})
+        self.assertEqual([p["retained"]["catalogue"] for p in r["record_binding"]["phases"]],[1,1])
+        self.assertFalse(r["live_layout_verified"])
+    def test_changed_header_cannot_reenter(self):
+        b=self.fixture()
+        def confirm(prev,p):
+            value=(135,149)[p-1];b.change(value,38)
+            b.data[4080:4082]=bytes.fromhex("B2A1" if p==1 else "A1B2")
+            return value
+        r=run_familiarity(b,None,123,confirm,record=RecordSample("A1B2",84,123),now=lambda:0)
+        self.assertEqual([p["retained"] for p in r["record_binding"]["phases"]],[{"catalogue":0,"reversed":0}]*2)
+        self.assertEqual(r["phases"][-1]["candidates"][-1]["retained"],1)
+    def test_reversed_separate(self):
+        b=self.fixture();b.data[4080:4082]=bytes.fromhex("B2A1")
+        def confirm(prev,p):
+            value=(135,149)[p-1];b.change(value,38);return value
+        r=run_familiarity(b,None,123,confirm,record=RecordSample("A1B2",84,123),now=lambda:0)
+        self.assertEqual(r["record_binding"]["phases"][-1]["retained"],{"catalogue":0,"reversed":1})
+    def test_same_familiarity_wrong_level_not_bound(self):
+        b=self.fixture()
+        r=run_familiarity(b,None,123,lambda p,n:None,record=RecordSample("A1B2",85,123),now=lambda:0)
+        self.assertEqual(r["record_binding"]["baseline"],{"catalogue":0,"reversed":0})
+    def test_mismatch_rejected(self):
+        with self.assertRaises(AnchorError):run_familiarity(self.fixture(),None,123,lambda p,n:None,record=RecordSample("A1B2",84,124),now=lambda:0)
+    def test_competing_header_formed_later_not_admitted(self):
+        b=Backend()
+        def confirm(prev,p):
+            value=(135,149)[p-1];b.change(value,38)
+            b.data[4080:4082]=bytes.fromhex("A1B2");struct.pack_into("<H",b.data,4086,84)
+            return value
+        r=run_familiarity(b,None,123,confirm,record=RecordSample("A1B2",84,123),now=lambda:0)
+        self.assertEqual(r["record_binding"]["phases"][-1]["retained"],{"catalogue":0,"reversed":0})
+    def test_header_candidate_cap_invalidates_all(self):
+        c=CandidateScan(123,record=RecordSample("A1B2",84,123))
+        record=bytearray(16);record[:2]=bytes.fromhex("A1B2");struct.pack_into("<H",record,6,84);struct.pack_into("<I",record,12,12300)
+        data=bytes(record)*129;c.collect(BASE,data,first=BASE,last=BASE+len(data))
+        self.assertTrue(c.bound_capped);self.assertEqual(c.bound,{})

@@ -34,7 +34,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.38"
+VERSION = "0.1.39"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -587,6 +587,8 @@ def familiarity_fixture_process():
         data=bytearray(4096)
         for offset,fmt,raw in ((128,"<H",value),(512,"<I",value),(1024,"<I",value*100+frac),(1536,"<I",123)):
             struct.pack_into(fmt,data,offset,raw)
+        data[1012:1014]=bytes.fromhex("A1B2")
+        struct.pack_into("<H",data,1018,84)
         C.memmove(base,bytes(data),len(data))
     fill(123,17)
     print(json.dumps({"address":base,"length":4096}),flush=True)
@@ -597,6 +599,7 @@ def familiarity_fixture_process():
 
 def familiarity_self_test(backend):
     from familiarity_observe import run_familiarity
+    from record_observe import RecordSample
     from anchor_observe import Region
     from full_observe import eligible
     command=[sys.executable,"_familiarity_fixture"] if getattr(sys,"frozen",False) else [sys.executable,os.path.abspath(__file__),"_familiarity_fixture"]
@@ -622,11 +625,11 @@ def familiarity_self_test(backend):
                 child.stdin.write("NEXT\n");child.stdin.flush()
                 if child.stdout.readline().strip()!="READY":raise ProbeError("Fixture transition failed")
                 return (135,149)[phase-1]
-            r=run_familiarity(FixtureBackend(),handle,123,confirm)
+            r=run_familiarity(FixtureBackend(),handle,123,confirm,record=RecordSample("A1B2",84,123))
             if not r["baseline"]["coverage_complete"] or len(r["phases"])!=2:
                 raise ProbeError("Familiarity phase incomplete")
             rows={x["encoding"]:x["retained"] for x in r["phases"][-1]["candidates"]}
-            if rows!={"u16":2,"u32":2,"u32-hundredths":1}:
+            if rows!={"u16":2,"u32":2,"u32-hundredths":1} or r["record_binding"]["phases"][-1]["retained"]!={"catalogue":1,"reversed":0}:
                 raise ProbeError("Familiarity fixture transition mismatch")
             return {**r,"status":"pass","fixture":"synthetic-familiarity-child"}
     finally:
@@ -729,12 +732,15 @@ def main(argv=None) -> int:
     if args.command=="familiarity-session":
         if not args.offline or any(v is None for v in (args.expected_build,args.expected_size,args.anchor_familiarity)):
             p.error("Familiarity session requires exact offline game build/size and displayed initial familiarity")
-        if any(v is not None for v in (args.anchor_name,args.anchor_level,args.anchor_base_attack,args.anchor_break,args.anchor_block,args.segment,args.diff_a,args.diff_b,args.record_a,args.record_b,args.input_file)):
+        if any(v is not None for v in (args.anchor_name,args.anchor_level,args.anchor_base_attack,args.anchor_break,args.anchor_block,args.segment,args.diff_a,args.diff_b,args.record_b,args.input_file)):
             p.error("Unrelated observation options")
         from familiarity_observe import observe_game_session
+        from record_observe import parse_record
         try:
+            record=parse_record(args.record_a) if args.record_a is not None else None
+            if record is not None and record.familiarity!=args.anchor_familiarity:raise ValueError("Mismatched initial familiarity")
             result=observe_game_session(WinReadOnly(),args.anchor_familiarity,args.expected_build,args.expected_size,Path(args.session_dir),VERSION,
-                select_game=select_game,fingerprint_file=fingerprint_file)
+                select_game=select_game,fingerprint_file=fingerprint_file,record=record)
             return 0 if result=="completed" else 2
         except (RuntimeError,ValueError,OSError,ProbeError,KeyboardInterrupt):
             print(json.dumps({"version":VERSION,"status":"unavailable","reason":"Invalid scope or local game access unavailable","inventory":"unverified"}))
