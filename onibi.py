@@ -1,4 +1,4 @@
-"""Onibi 0.1.30: offline build-advisor scaffold, not a game decoder."""
+"""Onibi 0.1.31: offline build-advisor scaffold, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -32,7 +32,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.30"
+VERSION = "0.1.31"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -587,13 +587,13 @@ def main(argv=None) -> int:
     p.add_argument("--base", help="Owned base ID (soul-template only)")
     p.add_argument("--material", help="Owned material ID (soul-template only)")
     p.add_argument("--skills", help="Explicit local skill JSON file (skill-check only)")
-    p.add_argument("--progress", help="Explicit local progression JSON file (progress-check only)")
+    p.add_argument("--progress", help="Explicit local progression JSON file (progress-check, build-brief-check or companion-capture)")
     p.add_argument("--temper", help="Explicit local Tempering JSON file (temper-check only)")
     p.add_argument("--target", help="Owned item instance ID (temper-template only)")
     p.add_argument("--effect-index", type=int, help="Zero-based effect index (temper-template only)")
     p.add_argument("--fusion", help="Declared Soul Fusion preview JSON file")
     p.add_argument("--cores", help="Declared one-spirit Soul Core planner JSON file")
-    p.add_argument("--loadout", help="Explicit local loadout JSON file (loadout-check only)")
+    p.add_argument("--loadout", help="Explicit local loadout JSON file (loadout-check, build-brief-check or companion-capture)")
     p.add_argument("--profile", help="Explicit local character profile JSON file (gear-check or gear-plan)")
     p.add_argument("--set-kind", choices=[k.value for k in GroupKind])
     p.add_argument("--set-id")
@@ -783,8 +783,8 @@ def main(argv=None) -> int:
         p.error("--fusion is required for core-fusion-check only")
     if (args.command == "core-plan-check") != (args.cores is not None):
         p.error("--cores is required for core-plan-check only")
-    if (args.command == "loadout-check" and args.loadout is None) or (args.loadout is not None and args.command not in ("loadout-check","build-brief-check")):
-        p.error("--loadout is required for loadout-check only")
+    if (args.command == "loadout-check" and args.loadout is None) or (args.loadout is not None and args.command not in ("loadout-check","build-brief-check","companion-capture")):
+        p.error("--loadout requires loadout-check, build-brief-check or companion-capture; required for loadout-check")
     if (args.command == "temper-check") != (args.temper is not None):
         p.error("--temper is required for temper-check only")
     if args.command == "temper-template":
@@ -819,8 +819,8 @@ def main(argv=None) -> int:
         p.error("--base and --material require soul-template")
     if (args.command == "skill-check") != (args.skills is not None):
         p.error("--skills is required for skill-check only")
-    if (args.command == "progress-check" and args.progress is None) or (args.progress is not None and args.command not in ("progress-check","build-brief-check")):
-        p.error("--progress is required for progress-check only")
+    if (args.command == "progress-check" and args.progress is None) or (args.progress is not None and args.command not in ("progress-check","build-brief-check","companion-capture")):
+        p.error("--progress requires progress-check, build-brief-check or companion-capture; required for progress-check")
     target_args = (args.set_kind, args.set_id, args.pieces)
     if args.command == "gear-plan":
         if any(value is None for value in target_args):
@@ -836,7 +836,8 @@ def main(argv=None) -> int:
             if args.command=="companion-capture-self-test":
                 result=self_test_capture()
             elif args.command=="companion-capture":
-                model=CaptureModel(Path(args.input_file),Path(args.profile) if args.profile else None)
+                model=CaptureModel(Path(args.input_file),Path(args.profile) if args.profile else None,
+                                   Path(args.loadout) if args.loadout else None,Path(args.progress) if args.progress else None)
                 result=launch_companion(model=model)
             else:
                 result = launch_companion(self_test=args.command == "companion-self-test")
