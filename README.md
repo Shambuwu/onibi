@@ -2,7 +2,19 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
-## v0.1.35 — scaled record inventory hypothesis
+## v0.1.36 — item catalogue evidence and identity audit
+
+Read an explicitly supplied local plaintext catalogue JSON mapping four hex digits to objects with name and type strings. No catalogue dataset is bundled or fetched automatically. The audit identifies exact original file SHA-256, malformed or non-four-digit keys (quarantined without padding/truncation), malformed entries, case-collisions and distinct byte-reversed collisions. The public research source [equipment catalogue](https://github.com/alfizari/Nioh-2-Save-Editor/blob/main/items.json) at blob 2beaaca0fb77e3dbfe970d50b558c90bcbbba3cf contains 2,490 rows, of which 97 do not have exact four-hex keys; there are 37 non-palindromic byte-reversed pairs among the 2,393 valid keys. Therefore unknown byte order must never be guessed. The upstream dataset is not copied into Onibi.
+
+    Onibi.exe catalogue-inspect --catalogue catalogue.json --catalogue-code A1B2
+    Onibi.exe catalogue-inspect --catalogue catalogue.json --catalogue-code A1B2 --catalogue-order catalogue
+    Onibi.exe catalogue-code-template manual.json
+    Onibi.exe catalogue-audit manual.json --catalogue catalogue.json --code-observations codes.json
+    Onibi.exe catalogue-demo
+
+The code-template command creates a separate JSON document with missing code observations for every declared owned instance. Use the same session, character, revision and optional build fingerprint as the manual inventory; declare a known code only if actually observed, along with catalogue/reversed/unknown byte order. Catalogue audit compares exact independently visible names against the possible catalogue metadata, reporting missing, conflicting, ambiguous, or consistent evidence. Generic Weapon means either melee or ranged, not a proof of subtype. Neither unique metadata nor a name match promotes an observation, completes a partial capture, proves ownership, or populates a missing display name. No changes to the inventory file, no game access, no save decryption, no network by these commands.
+
+### Scaled record inventory hypothesis
 
 The new fixed scaled-record diagnostic session tests whether the game has a historical serialized-like equipment record at a live readable location. Two user-confirmed item names, visible levels/familiarity and provisional catalogue codes are required. The source catalogue and historical save format are hypotheses only. The reader separately checks exact raw familiarity and a possible hundredths range (100 × displayed value through +99), verifies matching level and catalogue ID in both byte orientations, and counts shared nearby relative profiles. Candidate headers are rechecked with the same original region and exact values; reports show only counts, relative hypotheses and coverage, never addresses or unknown bytes. A match does not establish a live inventory reader, ownership or equipped item identity.
 
@@ -56,7 +68,7 @@ py -3 onibi.py planner-demo
 py -3 -m unittest -v
 ```
 
-Or download `Onibi-0.1.35-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
+Or download `Onibi-0.1.36-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
 
 ## Inventory contract (schema v1)
 
