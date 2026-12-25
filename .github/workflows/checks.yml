@@ -37,11 +37,18 @@ jobs:
           & .\dist\Onibi\Onibi.exe probe
           if ($LASTEXITCODE -ne 2) { throw 'Expected no Nioh 2 on CI runner' }
           exit 0
+      - name: Test packaged game identity using synthetic executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:ONIBI_PACKAGED_EXE = (Resolve-Path .\dist\Onibi\Onibi.exe).Path
+          python -m unittest -v test_onibi.PreflightTests.test_packaged_build_identity
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload tested portable diagnostic
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.1-win64
+          name: Onibi-0.1.2-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -61,7 +68,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.1-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.2-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'mascot\demo.html'))) { throw 'Mascot preview missing' }
@@ -70,13 +77,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Installed fixture test failed' }
           & (Join-Path $target 'Onibi.exe') probe
           if ($LASTEXITCODE -ne 2) { throw 'Expected no Nioh 2 on CI runner' }
+          $env:ONIBI_PACKAGED_EXE = (Join-Path $target 'Onibi.exe')
+          python -m unittest -v test_onibi.PreflightTests.test_packaged_build_identity
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           exit 0
       - name: Upload tested Setup.exe
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.1-Setup
-          path: release/Onibi-0.1.1-Setup.exe
+          name: Onibi-0.1.2-Setup
+          path: release/Onibi-0.1.2-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04
