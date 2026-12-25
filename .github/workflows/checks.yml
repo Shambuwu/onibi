@@ -48,8 +48,20 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $planner.status -ne 'synthetic-planner-demo' -or $planner.plan.candidate_tier.status -ne 'estimated-active' -or $planner.plan.changes.Count -ne 1 -or $planner.live_verified -ne $false -or $planner.read_bytes -ne 0) { throw 'Synthetic set planner demo invalid' }
           $loadout = & .\dist\Onibi\Onibi.exe loadout-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $loadout.status -ne 'synthetic-loadout-demo' -or $loadout.loadout.pools[0].remaining_milli -ne 0 -or $loadout.loadout.pools[1].minimum_excess_milli -ne 2500 -or $loadout.loadout.pools[2].status -ne 'unknown' -or $loadout.loadout.pools[3].status -ne 'unavailable' -or $loadout.live_verified -ne $false -or $loadout.read_bytes -ne 0) { throw 'Synthetic loadout demo invalid' }
+          $temper = & .\dist\Onibi\Onibi.exe temper-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $temper.status -ne 'synthetic-temper-demo' -or $temper.temper.offers[0].affordability -ne 'affordable' -or $temper.temper.offers[1].costs[0].deficit -ne 500 -or $temper.temper.offers[2].eligibility -ne 'unknown' -or $null -ne $temper.temper.recommendation -or $temper.live_verified -ne $false -or $temper.read_bytes -ne 0) { throw 'Synthetic Tempering demo invalid' }
           & .\dist\Onibi\Onibi.exe inventory-template | Set-Content -Encoding utf8 $manualPath
           if ($LASTEXITCODE -ne 0) { throw 'Manual template failed' }
+          $temperPath = Join-Path $env:RUNNER_TEMP 'onibi-temper-fixture.json'
+          & .\dist\Onibi\Onibi.exe temper-template $manualPath --target example --effect-index 0 | Set-Content -Encoding utf8 $temperPath
+          if ($LASTEXITCODE -ne 0) { throw 'Temper template failed' }
+          $manualTemper = & .\dist\Onibi\Onibi.exe temper-check $manualPath --temper $temperPath | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $manualTemper.status -ne 'manual-temper-check' -or $manualTemper.temper.status -ne 'withheld' -or $manualTemper.live_verified -ne $false) { throw 'Manual Tempering check invalid' }
+          $staleTemper = Get-Content -Raw $temperPath | ConvertFrom-Json
+          $staleTemper.revision = 999
+          $staleTemper | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $temperPath
+          & .\dist\Onibi\Onibi.exe temper-check $manualPath --temper $temperPath
+          if ($LASTEXITCODE -ne 2) { throw 'Stale Tempering preview accepted' }
           $loadoutPath = Join-Path $env:RUNNER_TEMP 'onibi-loadout-fixture.json'
           & .\dist\Onibi\Onibi.exe loadout-template $manualPath | Set-Content -Encoding utf8 $loadoutPath
           if ($LASTEXITCODE -ne 0) { throw 'Loadout template failed' }
@@ -91,7 +103,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.9-win64
+          name: Onibi-0.1.10-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -111,7 +123,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.9-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.10-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'dashboard.html'))) { throw 'Companion dashboard missing' }
@@ -131,8 +143,20 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $planner.status -ne 'synthetic-planner-demo' -or $planner.plan.candidate_tier.status -ne 'estimated-active' -or $planner.plan.changes.Count -ne 1 -or $planner.live_verified -ne $false -or $planner.read_bytes -ne 0) { throw 'Synthetic set planner demo invalid' }
           $loadout = & (Join-Path $target 'Onibi.exe') loadout-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $loadout.status -ne 'synthetic-loadout-demo' -or $loadout.loadout.pools[0].remaining_milli -ne 0 -or $loadout.loadout.pools[1].minimum_excess_milli -ne 2500 -or $loadout.loadout.pools[2].status -ne 'unknown' -or $loadout.loadout.pools[3].status -ne 'unavailable' -or $loadout.live_verified -ne $false -or $loadout.read_bytes -ne 0) { throw 'Synthetic loadout demo invalid' }
+          $temper = & (Join-Path $target 'Onibi.exe') temper-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $temper.status -ne 'synthetic-temper-demo' -or $temper.temper.offers[0].affordability -ne 'affordable' -or $temper.temper.offers[1].costs[0].deficit -ne 500 -or $temper.temper.offers[2].eligibility -ne 'unknown' -or $null -ne $temper.temper.recommendation -or $temper.live_verified -ne $false -or $temper.read_bytes -ne 0) { throw 'Synthetic Tempering demo invalid' }
           & (Join-Path $target 'Onibi.exe') inventory-template | Set-Content -Encoding utf8 $manualPath
           if ($LASTEXITCODE -ne 0) { throw 'Manual template failed' }
+          $temperPath = Join-Path $env:RUNNER_TEMP 'onibi-temper-fixture.json'
+          & (Join-Path $target 'Onibi.exe') temper-template $manualPath --target example --effect-index 0 | Set-Content -Encoding utf8 $temperPath
+          if ($LASTEXITCODE -ne 0) { throw 'Temper template failed' }
+          $manualTemper = & (Join-Path $target 'Onibi.exe') temper-check $manualPath --temper $temperPath | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $manualTemper.status -ne 'manual-temper-check' -or $manualTemper.temper.status -ne 'withheld' -or $manualTemper.live_verified -ne $false) { throw 'Manual Tempering check invalid' }
+          $staleTemper = Get-Content -Raw $temperPath | ConvertFrom-Json
+          $staleTemper.revision = 999
+          $staleTemper | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $temperPath
+          & (Join-Path $target 'Onibi.exe') temper-check $manualPath --temper $temperPath
+          if ($LASTEXITCODE -ne 2) { throw 'Stale Tempering preview accepted' }
           $loadoutPath = Join-Path $env:RUNNER_TEMP 'onibi-loadout-fixture.json'
           & (Join-Path $target 'Onibi.exe') loadout-template $manualPath | Set-Content -Encoding utf8 $loadoutPath
           if ($LASTEXITCODE -ne 0) { throw 'Loadout template failed' }
@@ -170,8 +194,8 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.9-Setup
-          path: release/Onibi-0.1.9-Setup.exe
+          name: Onibi-0.1.10-Setup
+          path: release/Onibi-0.1.10-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04
