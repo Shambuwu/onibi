@@ -130,7 +130,7 @@ def parse_manual_bytes(data: bytes) -> Snapshot:
     return parse_manual_object(parse_json_bytes(data))
 
 
-def read_json_document(path: Path):
+def read_json_file_bytes(path: Path):
     # Called only by explicit CLI command. Do not enumerate, write or transmit.
     if not isinstance(path, Path):
         raise InventoryError("Explicit local input file required")
@@ -151,7 +151,13 @@ def read_json_document(path: Path):
     except OSError:
         # Never include the user's filepath in diagnostics.
         raise InventoryError("Cannot read manual input file") from None
-    return parse_json_bytes(data)
+    if len(data)>MAX_INPUT_BYTES:
+        raise InventoryError("Manual input exceeds byte budget")
+    return data
+
+
+def read_json_document(path: Path):
+    return parse_json_bytes(read_json_file_bytes(path))
 
 
 def read_manual_file(path: Path) -> Snapshot:
