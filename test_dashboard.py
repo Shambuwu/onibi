@@ -1,0 +1,41 @@
+import unittest
+from dashboard import render_dashboard, planner_panel, h
+from gear_planner import planner_demo
+from onibi import VERSION
+
+
+class DashboardTests(unittest.TestCase):
+    def test_from_real_demo_output(self):
+        html = render_dashboard()
+        self.assertIn(f"v{VERSION}", html)
+        self.assertIn('id="current-tier">2 / 3', html)
+        self.assertIn('id="candidate-tier">3 / 3', html)
+        self.assertIn('id="swap-count">1', html)
+        self.assertIn("4 points short", html)
+        self.assertIn('id="weight-ratio">70%', html)
+        self.assertIn('id="agility">B', html)
+        self.assertIn("DEMO ONLY", html)
+        self.assertIn("Unverified", html)
+        self.assertIn("0 bytes", html)
+        self.assertIn("connect-src 'none'", html)
+        self.assertIn("Three independent fictional examples", html)
+        self.assertNotIn('src="http', html)
+
+    def test_safe_text(self):
+        plan = planner_demo()
+        plan["changes"][0]["to"] = '<img src=x onerror=alert(1)>'
+        panel = planner_panel(plan)
+        self.assertNotIn("<img", panel)
+        self.assertIn("&lt;img", panel.lower())
+        self.assertEqual(h('<&"'), '&lt;&amp;&quot;')
+
+    def test_withheld_and_budget_limited(self):
+        plan = planner_demo()
+        plan["search_complete"] = False
+        self.assertIn("Budget-limited", planner_panel(plan))
+        plan["candidate_tier"] = None
+        self.assertIn("Plan withheld", planner_panel(plan))
+
+
+if __name__ == "__main__":
+    unittest.main()
