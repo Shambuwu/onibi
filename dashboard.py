@@ -15,6 +15,7 @@ from temper_preview import temper_demo
 from remodel_preview import remodel_demo
 from forge_recipe import forge_demo
 from soul_match import soul_demo
+from soul_batch import batch_demo
 from skill_plan import skill_demo
 from progression import progression_demo, GUIDES, Stage
 
@@ -228,6 +229,8 @@ def soul_panel(result: dict) -> str:
     changes="".join(f'<li><span>{h(e)}</span><strong>Removed text</strong></li>' for e in effects["removed"] or [])
     changes+="".join(f'<li><span>{h(e)}</span><strong>Added text</strong></li>' for e in effects["added"] or [])
     inheritance=result["inheritance"]
+    batch=batch_demo()
+    batch_row=batch["rows"][0]
     def pair(key):
         row=fields.get(key)
         return f'{obs_text(row["before"])} → {obs_text(row["after"])}' if row else "Unknown"
@@ -248,6 +251,11 @@ def soul_panel(result: dict) -> str:
       <li><span>{h(inheritance["donor_text"] or "Unknown donor effect")}</span><strong>{h(inheritance["output_value"] or "Unknown outcome")}</strong></li>
       <li><span>Declared replacement</span><strong>{h(inheritance["target_text"] or "Not specified")}</strong></li>
     </ul>
+    <h3>Independent batch example</h3>
+    <ul class="requirements">
+      <li><span>Two individually affordable upgrades + reserve</span><strong id="soul-batch">{h(batch_row["required_exact"])} required / {h(batch_row["available"])} owned · short {h(batch_row["minimum_deficit"])}</strong></li>
+    </ul>
+    <p>Separate donors, no double spending. Future quotes and preservation are not guaranteed.</p>
     <div class="note">A higher level does not make the trade worthwhile. Verify donor value and inheritance rules; no game operation was performed.</div>
     """
 

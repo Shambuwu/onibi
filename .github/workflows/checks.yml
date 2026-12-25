@@ -58,6 +58,8 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $character.status -ne 'synthetic-character-demo' -or $character.gear.profile_status -ne 'matched' -or $character.gear.effect_requirements[0].status -ne 'below-minimum' -or $character.gear.effect_requirements[0].requirements[1].points_short -ne 4 -or $character.live_verified -ne $false -or $character.read_bytes -ne 0) { throw 'Synthetic character demo invalid' }
           $multi = & .\dist\Onibi\Onibi.exe planner-multi-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $multi.status -ne "synthetic-multi-planner-demo" -or $multi.plan.all_goals_estimated_met -ne $true -or $multi.plan.changes.Count -ne 2 -or $multi.live_verified -ne $false -or $multi.read_bytes -ne 0) { throw "Packaged multi planner demo failed" }
+          $batch = & .\dist\Onibi\Onibi.exe soul-batch-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $batch.status -ne 'synthetic-soul-batch-demo' -or $batch.batch.status -ne 'insufficient' -or $batch.batch.rows[0].minimum_deficit -ne 200 -or $batch.batch.performed -ne $false -or $batch.live_verified -ne $false) { throw 'Soul Match batch demo failed' }
           $planner = & .\dist\Onibi\Onibi.exe planner-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $planner.status -ne 'synthetic-planner-demo' -or $planner.plan.candidate_tier.status -ne 'estimated-active' -or $planner.plan.changes.Count -ne 1 -or $planner.live_verified -ne $false -or $planner.read_bytes -ne 0) { throw 'Synthetic set planner demo invalid' }
           $loadout = & .\dist\Onibi\Onibi.exe loadout-demo | ConvertFrom-Json
@@ -177,7 +179,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.22-win64
+          name: Onibi-0.1.23-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -197,7 +199,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.22-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.23-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'dashboard.html'))) { throw 'Companion dashboard missing' }
@@ -227,6 +229,8 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $character.status -ne 'synthetic-character-demo' -or $character.gear.profile_status -ne 'matched' -or $character.gear.effect_requirements[0].status -ne 'below-minimum' -or $character.gear.effect_requirements[0].requirements[1].points_short -ne 4 -or $character.live_verified -ne $false -or $character.read_bytes -ne 0) { throw 'Synthetic character demo invalid' }
           $multi = & (Join-Path $target 'Onibi.exe') planner-multi-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $multi.status -ne 'synthetic-multi-planner-demo' -or $multi.plan.all_goals_estimated_met -ne $true -or $multi.plan.changes.Count -ne 2 -or $multi.live_verified -ne $false -or $multi.read_bytes -ne 0) { throw 'Installed multi planner demo failed' }
+          $batch = & (Join-Path $target 'Onibi.exe') soul-batch-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $batch.status -ne 'synthetic-soul-batch-demo' -or $batch.batch.status -ne 'insufficient' -or $batch.batch.rows[0].minimum_deficit -ne 200 -or $batch.batch.performed -ne $false -or $batch.live_verified -ne $false) { throw 'Soul Match batch demo failed' }
           $planner = & (Join-Path $target 'Onibi.exe') planner-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $planner.status -ne 'synthetic-planner-demo' -or $planner.plan.candidate_tier.status -ne 'estimated-active' -or $planner.plan.changes.Count -ne 1 -or $planner.live_verified -ne $false -or $planner.read_bytes -ne 0) { throw 'Synthetic set planner demo invalid' }
           $loadout = & (Join-Path $target 'Onibi.exe') loadout-demo | ConvertFrom-Json
@@ -342,8 +346,8 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.22-Setup
-          path: release/Onibi-0.1.22-Setup.exe
+          name: Onibi-0.1.23-Setup
+          path: release/Onibi-0.1.23-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04

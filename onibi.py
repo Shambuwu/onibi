@@ -1,4 +1,4 @@
-"""Onibi 0.1.22: offline build-advisor scaffold, not a game decoder."""
+"""Onibi 0.1.23: offline build-advisor scaffold, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -23,11 +23,12 @@ from loadout_budget import loadout_demo, manual_template as loadout_template, re
 from temper_preview import temper_demo, manual_template as temper_template, read_temper_file
 from remodel_preview import remodel_demo, manual_template as remodel_template, read_remodel_file
 from forge_recipe import forge_demo, manual_template as forge_template, read_forge_file
+from soul_batch import batch_demo, read_batch_file
 from soul_match import soul_demo, manual_template as soul_template, read_soul_file
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.22"
+VERSION = "0.1.23"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -505,7 +506,7 @@ def full_self_test(backend):
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "reference-self-test", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "reference-self-test", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
     p.add_argument("--record-a", help="First catalogue hex|level|familiarity hypothesis")
     p.add_argument("--record-b", help="Second catalogue hex|level|familiarity hypothesis")
@@ -526,6 +527,7 @@ def main(argv=None) -> int:
     p.add_argument("--forge", help="Explicit local Forge recipe JSON file (forge-check only)")
     p.add_argument("--recipe", help="Declared recipe ID (forge-template only)")
     p.add_argument("--variant", help="Declared material variant ID (forge-template only)")
+    p.add_argument("--batch", help="Explicit local Soul Match batch JSON file (soul-batch-check only)")
     p.add_argument("--soul", help="Explicit local Soul Match JSON file (soul-check only)")
     p.add_argument("--base", help="Owned base ID (soul-template only)")
     p.add_argument("--material", help="Owned material ID (soul-template only)")
@@ -702,6 +704,8 @@ def main(argv=None) -> int:
             p.error("forge-template requires --recipe and --variant")
     elif args.recipe is not None or args.variant is not None:
         p.error("--recipe and --variant require forge-template")
+    if (args.command == "soul-batch-check") != (args.batch is not None):
+        p.error("--batch is required for soul-batch-check only")
     if (args.command == "soul-check") != (args.soul is not None):
         p.error("--soul is required for soul-check only")
     if args.command == "soul-template":
@@ -719,7 +723,7 @@ def main(argv=None) -> int:
             p.error("gear-plan requires --set-kind, --set-id and --pieces")
     elif any(value is not None for value in target_args):
         p.error("Set goal options require gear-plan")
-    if (args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "gear-plan-multi", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-template", "soul-check", "forge-template", "forge-check", "remodel-template", "remodel-check")) != (args.input_file is not None):
+    if (args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "gear-plan-multi", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-batch-check", "soul-template", "soul-check", "forge-template", "forge-check", "remodel-template", "remodel-check")) != (args.input_file is not None):
         p.error("Manual input commands require one local inventory file; other commands accept none")
     if args.command in ("companion-preview", "companion-self-test"):
         from companion_window import launch_companion, CompanionError
@@ -738,6 +742,9 @@ def main(argv=None) -> int:
         return 0
     if args.command == "forge-demo":
         print(json.dumps({"version": VERSION, "status": "synthetic-forge-demo", "live_verified": False, "read_bytes": 0, "forge": forge_demo()}))
+        return 0
+    if args.command == "soul-batch-demo":
+        print(json.dumps({"version":VERSION,"status":"synthetic-soul-batch-demo","live_verified":False,"read_bytes":0,"batch":batch_demo()}))
         return 0
     if args.command == "soul-demo":
         print(json.dumps({"version": VERSION, "status": "synthetic-soul-demo", "live_verified": False, "read_bytes": 0, "soul": soul_demo()}))
@@ -774,7 +781,7 @@ def main(argv=None) -> int:
                           "live_verified": False, "read_bytes": 0,
                           "profile": profile.to_dict(), "gear": analyze_gear(snapshot, profile=profile)}))
         return 0
-    if args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "gear-plan-multi", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-template", "soul-check", "forge-template", "forge-check", "remodel-template", "remodel-check"):
+    if args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "gear-plan-multi", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-batch-check", "soul-template", "soul-check", "forge-template", "forge-check", "remodel-template", "remodel-check"):
         try:
             snapshot = read_manual_file(Path(args.input_file))
             if args.command == "remodel-template":
@@ -791,6 +798,10 @@ def main(argv=None) -> int:
             if args.command == "forge-check":
                 result=read_forge_file(Path(args.forge)).evaluate(snapshot)
                 print(json.dumps({"version":VERSION,"status":"manual-forge-check","live_verified":False,"read_bytes":0,"forge":result}))
+                return 0
+            if args.command == "soul-batch-check":
+                result=read_batch_file(Path(args.batch),snapshot)
+                print(json.dumps({"version":VERSION,"status":"manual-soul-batch-check","live_verified":False,"read_bytes":0,"batch":result}))
                 return 0
             if args.command == "soul-template":
                 print(json.dumps(soul_template(snapshot,args.base,args.material).to_dict(),indent=2))
