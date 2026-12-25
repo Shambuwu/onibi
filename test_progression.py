@@ -59,6 +59,14 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(r["next_access"],"unknown")
         self.assertNotIn("Ethereal"," ".join(r["priorities"]))
 
+    def test_nioh_underworld_concurrent_unlock_not_a_clear_gate(self):
+        p=replace(self.progress,current=known(Stage.NIOH),access=flags({Stage.NIOH:True,Stage.UNDERWORLD:True}),completed=flags({Stage.NIOH:False}))
+        r=p.evaluate(self.snapshot)
+        self.assertEqual(r["next_access"],"available")
+        self.assertIn("not required",r["access_note"])
+        self.assertIn("optional",r["access_note"])
+        self.assertEqual(replace(p,access=flags({Stage.NIOH:True})).evaluate(self.snapshot)["next_access"],"unknown")
+
     def test_underworld_checkpoints_without_unlock_inference(self):
         p=replace(self.progress,current=known(Stage.UNDERWORLD),underworld_cleared=known(22))
         r=p.evaluate(self.snapshot)
