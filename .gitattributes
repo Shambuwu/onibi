@@ -1,0 +1,2 @@
+# Preserve exact upstream license bytes on all platforms.
+third_party_notices/* -text
