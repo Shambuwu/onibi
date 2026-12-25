@@ -1,4 +1,4 @@
-"""Onibi 0.1.28: offline build-advisor scaffold, not a game decoder."""
+"""Onibi 0.1.29: offline build-advisor scaffold, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -32,7 +32,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.28"
+VERSION = "0.1.29"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -352,20 +352,20 @@ def differential_self_test(backend):
 
 def reference_fixture_process():
     import struct
-    buf=C.create_string_buffer(4096)
-    base=C.addressof(buf)
+    buf=C.create_string_buffer(8192)
+    base=(C.addressof(buf)+4095)&~4095
     data=bytearray(4096)
     for name_at,ref_at,name,values in ((128,1024,"Example Fists",(123,234,345,456,567,678)),(512,2048,"Example Sword",(124,235,346,457,568,679))):
         text=name.encode("utf-16-le")
         data[name_at:name_at+len(text)]=text
         data[ref_at:ref_at+8]=struct.pack("<Q",base+name_at)
         data[ref_at+16:ref_at+40]=struct.pack("<6I",*values)
-    C.memmove(buf,bytes(data),len(data))
+    C.memmove(base,bytes(data),len(data))
     print(json.dumps({"address":base,"length":len(data)}),flush=True)
     sys.stdin.readline()
 
 
-def reference_self_test(backend):
+def reference_self_test(backend,full=False):
     from reference_observe import ReferenceEvidence
     from differential_observe import Sample
     command=[sys.executable,"_reference_fixture"] if getattr(sys,"frozen",False) else [sys.executable,os.path.abspath(__file__),"_reference_fixture"]
@@ -377,7 +377,31 @@ def reference_self_test(backend):
         fixture=json.loads(line)
         with backend.open(child.pid,query_regions=True) as handle:
             addr=fixture["address"]
-            ev=ReferenceEvidence(Sample("Example Fists",(123,234,345,456,567,678)),Sample("Example Sword",(124,235,346,457,568,679)))
+            a=Sample("Example Fists",(123,234,345,456,567,678))
+            b=Sample("Example Sword",(124,235,346,457,568,679))
+            if full:
+                from anchor_observe import Region
+                from full_observe import eligible
+                from full_reference_observe import run_full_reference
+                length=fixture["length"]; original=backend.region_at(handle,addr)
+                if not eligible(original) or addr+length>original.base+original.size:
+                    raise ProbeError("Unexpected reference fixture allocation")
+                region=Region(addr,length,original.state,original.protect,original.kind)
+                class FixtureBackend:
+                    def regions(self,h):yield region
+                    def region_at(self,h,p):
+                        if not addr<=p<addr+length or backend.region_at(h,addr)!=original:
+                            raise ProbeError("Reference fixture mapping changed")
+                        return region
+                    def read_exact(self,h,p,n):
+                        if not addr<=p or p+n>addr+length:
+                            raise ProbeError("Outside reference fixture")
+                        return backend.read_exact(h,p,n)
+                result=run_full_reference(FixtureBackend(),handle,a,b)
+                if not result["name_pass"]["coverage_complete"] or not result["reference_pass"] or not result["reference_pass"]["coverage_complete"] or not any(p["has_additional_shared_anchor"] for p in result["shared_pair_profiles"]):
+                    raise ProbeError("Full reference fixture mismatch")
+                return {**result,"status":"pass","fixture":"synthetic-full-reference-child"}
+            ev=ReferenceEvidence(a,b)
             # The known private synthetic fixture only, not a real game scan.
             page=backend.read_exact(handle,addr,fixture["length"])
             ev.name_page(addr,page)
@@ -510,8 +534,9 @@ def full_self_test(backend):
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "core-fusion-demo", "core-fusion-check", "build-brief-demo", "build-brief-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "reference-self-test", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "core-fusion-demo", "core-fusion-check", "build-brief-demo", "build-brief-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "full-reference-observe", "diagnostic-session", "diagnostic-session-self-test", "reference-self-test", "full-reference-self-test", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
+    p.add_argument("--session-dir", help="Fresh absolute local diagnostic session directory")
     p.add_argument("--record-a", help="First catalogue hex|level|familiarity hypothesis")
     p.add_argument("--record-b", help="Second catalogue hex|level|familiarity hypothesis")
     p.add_argument("--diff-a", help="First sample name|level|familiarity|attack|base attack|break|block")
@@ -551,6 +576,8 @@ def main(argv=None) -> int:
     p.add_argument("--goal", action="append", help="Ordered group kind|id|required pieces, repeat for gear-plan-multi")
     p.add_argument("--fingerprint", action="store_true", help="For probe only: SHA-256 executable identity, no file content or path output")
     args = p.parse_args(argv)
+    if (args.command=="diagnostic-session") != (args.session_dir is not None):
+        p.error("--session-dir is required for diagnostic-session only")
     if (args.command=="gear-plan-multi") != (args.goal is not None):
         p.error("Repeat --goal for gear-plan-multi only")
     anchor_args=(args.expected_build,args.expected_size,args.anchor_name,args.anchor_level,args.anchor_familiarity,
@@ -558,6 +585,39 @@ def main(argv=None) -> int:
     if args.command=="_full_fixture":
         full_fixture_process()
         return 0
+    if args.command=="diagnostic-session-self-test":
+        from diagnostic_session import session_self_test,SessionError
+        try:
+            print(json.dumps({"version":VERSION,**session_self_test(VERSION)}))
+            return 0
+        except (SessionError,OSError,ValueError):
+            print(json.dumps({"version":VERSION,"status":"unavailable","reason":"Diagnostic session fixture failed"}))
+            return 2
+    if args.command in ("diagnostic-session","full-reference-observe"):
+        if not args.offline or any(v is None for v in (args.expected_build,args.expected_size,args.diff_a,args.diff_b)):
+            p.error("Exact offline game build/size and both visible samples required")
+        if any(v is not None for v in anchor_args[2:]) or args.segment is not None or args.record_a is not None or args.record_b is not None or args.input_file is not None:
+            p.error("Unrelated observation options")
+        from full_reference_observe import bind_game_full_reference
+        from diagnostic_session import run_session,SessionError
+        from differential_observe import parse_sample
+        from anchor_observe import AnchorError
+        try:
+            a,b=parse_sample(args.diff_a),parse_sample(args.diff_b)
+            with bind_game_full_reference(WinReadOnly(),a,b,args.expected_build,args.expected_size,
+                select_game=select_game,fingerprint_file=fingerprint_file,
+                progress=lambda phase,n,total: print(f"{phase}: {n/1024**3:.2f} / {total/1024**3:.2f} GiB",file=sys.stderr,flush=True)) as measure:
+                if args.command=="diagnostic-session":
+                    result=run_session(Path(args.session_dir),measure,VERSION,report=lambda msg:print(msg,flush=True))
+                    return 0 if result["status"] in ("completed","session-expired","user-stopped") else 2
+                print(json.dumps({"version":VERSION,**measure()}))
+                return 0
+        except KeyboardInterrupt:
+            print(json.dumps({"version":VERSION,"status":"cancelled","inventory":"unverified"}))
+            return 2
+        except (SessionError,AnchorError,ProbeError,ValueError,OSError):
+            print(json.dumps({"version":VERSION,"status":"unavailable","reason":"Invalid scope or local game access unavailable","inventory":"unverified"}))
+            return 2
     if args.command=="full-self-test":
         from anchor_observe import AnchorError
         try:
@@ -643,9 +703,9 @@ def main(argv=None) -> int:
     if args.command=="_reference_fixture":
         reference_fixture_process()
         return 0
-    if args.command=="reference-self-test":
+    if args.command in ("reference-self-test","full-reference-self-test"):
         try:
-            result=reference_self_test(WinReadOnly())
+            result=reference_self_test(WinReadOnly(),full=args.command=="full-reference-self-test")
             print(json.dumps({"version":VERSION,**result}))
             return 0
         except (ProbeError,ValueError,OSError) as exc:
