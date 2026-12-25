@@ -1,7 +1,7 @@
 [Setup]
 AppId={{78F12A51-AC22-4E29-A668-C6D9876A2B10}
 AppName=Onibi
-AppVersion=0.1.11
+AppVersion=0.1.12
 AppPublisher=Onibi
 DefaultDirName={localappdata}\Programs\Onibi
 DefaultGroupName=Onibi
@@ -10,7 +10,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\release
-OutputBaseFilename=Onibi-0.1.11-Setup
+OutputBaseFilename=Onibi-0.1.12-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -30,3 +30,4 @@ Name: "{group}\Onibi - Gear demo"; Filename: "{cmd}"; Parameters: "/K """"{app}\
 Name: "{group}\Onibi - Character demo"; Filename: "{cmd}"; Parameters: "/K """"{app}\Onibi.exe"" character-demo"""; WorkingDir: "{app}"
 Name: "{group}\Onibi - Set planner demo"; Filename: "{cmd}"; Parameters: "/K """"{app}\Onibi.exe"" planner-demo"""; WorkingDir: "{app}"
 Name: "{group}\Onibi - Companion preview"; Filename: "{app}\dashboard.html"; WorkingDir: "{app}"
+Name: "{group}\Onibi - Floating companion"; Filename: "{app}\Onibi.exe"; Parameters: "companion-preview"; WorkingDir: "{app}"
