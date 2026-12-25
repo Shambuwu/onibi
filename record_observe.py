@@ -24,6 +24,7 @@ MAX_BYTES=1024*1024*1024
 MAX_SECONDS=12
 MAX_RETAINED=128
 RADIUS=48
+OVERLAP=RADIUS+4
 PROFILE_LIMIT=256
 
 @dataclass(frozen=True)
@@ -63,7 +64,9 @@ class Evidence:
         self.exact=[[],[]]
         self.profile_limit_skips=[0,0]
 
-    def page(self,base,data):
+    def page(self,base,data,*,first=None,last=None):
+        first=base if first is None else first
+        last=base+len(data) if last is None else last
         for i,sample in enumerate(self.samples):
             level=struct.pack("<H",sample.level)
             fam=struct.pack("<I",sample.familiarity)
@@ -72,8 +75,8 @@ class Evidence:
             if sample.code!=sample.code[::-1]:
                 variants+=(("reversed",sample.code[::-1]),)
             for orientation,needle in variants:
-                at=data.find(needle)
-                while at>=0:
+                at=data.find(needle,max(0,first-base))
+                while at>=0 and base+at<last:
                     key=(i,orientation)
                     self.counts[key+("id",)]+=1
                     if at+16<=len(data):
@@ -161,6 +164,8 @@ def run_record(backend,handle,a,b,*,budget=MAX_BYTES,seconds=MAX_SECONDS,now=tim
             stop="time-budget";break
         if not r.eligible:continue
         off=0
+        tail=b""
+        next_anchor=r.base
         while off<r.size and read<budget:
             if now()-start>=seconds:
                 stop="time-budget";break
@@ -168,8 +173,19 @@ def run_record(backend,handle,a,b,*,budget=MAX_BYTES,seconds=MAX_SECONDS,now=tim
             data=backend.read_exact(handle,r.base+off,n)
             if len(data)!=n:
                 raise AnchorError("Partial record read; discarded")
-            evidence.page(r.base+off,data)
+            combined=tail+data
+            origin=r.base+off-len(tail)
+            end=r.base+off+n
+            # Delay boundary anchors until their right-hand context arrives.
+            # Retain exactly enough left context and process each ID start
+            # once; do not carry across even adjacent allocation regions.
+            cutoff=max(next_anchor,end-OVERLAP)
+            evidence.page(origin,combined,first=next_anchor,last=cutoff)
+            next_anchor=cutoff
+            tail=combined[-2*OVERLAP:]
             read+=n;off+=n
+        if tail:
+            evidence.page(r.base+off-len(tail),tail,first=next_anchor,last=r.base+off)
         if stop=="time-budget":break
         if read>=budget:
             stop="byte-budget";break
