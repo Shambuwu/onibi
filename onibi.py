@@ -1,4 +1,4 @@
-"""Onibi 0.1.17: offline build-advisor scaffold, not a game decoder."""
+"""Onibi 0.1.18: offline build-advisor scaffold, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -26,7 +26,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.17"
+VERSION = "0.1.18"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -137,6 +137,16 @@ class WinReadOnly:
 
     def image_name(self, handle) -> str:
         return PureWindowsPath(self.image_path(handle)).name
+
+    def region_at(self, handle, address):
+        from anchor_observe import Region
+        info=MEMORY_BASIC_INFORMATION64()
+        size=self.k.VirtualQueryEx(handle,C.c_void_p(address),C.byref(info),C.sizeof(info))
+        if not size:
+            raise self.error("VirtualQueryEx")
+        if size!=C.sizeof(info) or not info.region_size or not info.base<=address<info.base+info.region_size:
+            raise ProbeError("Invalid queried region; stopping")
+        return Region(info.base,info.region_size,info.state,info.protect,info.kind)
 
     def regions(self, handle):
         from anchor_observe import Region, MAX_REGION_QUERIES
@@ -279,10 +289,67 @@ def anchor_self_test(backend):
             child.stdout.close()
 
 
+def differential_fixture_process():
+    import struct
+    buf=C.create_string_buffer(512)
+    def set_fixture(m):
+        name=b"Example Fists" if m=="A" else b"Example Sword"
+        vals=(123,234,345,456,567,678) if m=="A" else (124,235,346,457,568,679)
+        data=name+b"\x00"*(64-len(name))+struct.pack("<6I",*vals)
+        C.memset(buf,0,512)
+        C.memmove(buf,data,len(data))
+    set_fixture("A")
+    print(json.dumps({"address":C.addressof(buf),"length":512}),flush=True)
+    for line in sys.stdin:
+        v=line.strip()
+        if v not in ("A","B"):
+            return
+        set_fixture(v)
+        print("ready",flush=True)
+
+
+def differential_self_test(backend):
+    from differential_observe import Sample,Candidates,phase
+    command=[sys.executable,"_diff_fixture"] if getattr(sys,"frozen",False) else [sys.executable,os.path.abspath(__file__),"_diff_fixture"]
+    child=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    try:
+        line=child.stdout.readline()
+        if not line:
+            raise ProbeError("Differential fixture failed")
+        fixture=json.loads(line)
+        with backend.open(child.pid,query_regions=True) as handle:
+            addr=fixture["address"]
+            cand=Candidates(Sample("Example Fists",(123,234,345,456,567,678)),Sample("Example Sword",(124,235,346,457,568,679)))
+            cand.add_page(addr,backend.read_exact(handle,addr,fixture["length"]))
+            child.stdin.write("B\n");child.stdin.flush()
+            if child.stdout.readline().strip()!="ready":
+                raise ProbeError("Differential fixture B failed")
+            changed,b=phase(backend,handle,cand,cand.positions,which="second")
+            child.stdin.write("A\n");child.stdin.flush()
+            if child.stdout.readline().strip()!="ready":
+                raise ProbeError("Differential fixture A failed")
+            returned,a=phase(backend,handle,cand,changed,which="first")
+            r=cand.report(changed,returned)
+            if len(r["confirmed_dynamic_fields"])!=7 or r["pages_with_multiple_dynamic_fields"]<1:
+                raise ProbeError("Differential fixture mismatch")
+            return {"status":"pass","fixture":"synthetic-differential-child","phase_B":b,"phase_A2":a,**r}
+    finally:
+        if child.stdin:
+            child.stdin.close()
+        try:
+            child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            child.kill();child.wait()
+        if child.stdout:
+            child.stdout.close()
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
+    p.add_argument("--diff-a", help="First sample name|level|familiarity|attack|base attack|break|block")
+    p.add_argument("--diff-b", help="Second sample with same fields")
     p.add_argument("--offline", action="store_true", help="Confirm your game is offline singleplayer for anchor-observe")
     p.add_argument("--expected-build")
     p.add_argument("--expected-size", type=int)
@@ -315,6 +382,38 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     anchor_args=(args.expected_build,args.expected_size,args.anchor_name,args.anchor_level,args.anchor_familiarity,
                  args.anchor_base_attack,args.anchor_break,args.anchor_block)
+    if args.command=="diff-observe":
+        if not args.offline or args.expected_build is None or args.expected_size is None or args.diff_a is None or args.diff_b is None:
+            p.error("diff-observe requires --offline, fingerprint and size, --diff-a and --diff-b")
+        if any(v is not None for v in anchor_args[2:]) or args.segment is not None:
+            p.error("Anchor single-item options require anchor-observe")
+        from differential_observe import parse_sample,observe_game_differential
+        from anchor_observe import AnchorError
+        try:
+            a,b=parse_sample(args.diff_a),parse_sample(args.diff_b)
+            result=observe_game_differential(WinReadOnly(),a,b,args.expected_build,args.expected_size,
+                                             select_game=select_game,fingerprint_file=fingerprint_file)
+            print(json.dumps({"version":VERSION,**result}))
+            return 0
+        except (AnchorError,ProbeError,ValueError,OSError) as exc:
+            print(json.dumps({"version":VERSION,"status":"unavailable","reason":str(exc) if not isinstance(exc,OSError) else "Local access error","inventory":"unverified"}))
+            return 2
+        except KeyboardInterrupt:
+            print(json.dumps({"version":VERSION,"status":"cancelled","inventory":"unverified"}))
+            return 2
+    elif args.diff_a is not None or args.diff_b is not None:
+        p.error("Differential samples require diff-observe")
+    if args.command=="_diff_fixture":
+        differential_fixture_process()
+        return 0
+    if args.command=="diff-self-test":
+        try:
+            result=differential_self_test(WinReadOnly())
+            print(json.dumps({"version":VERSION,**result}))
+            return 0
+        except (ProbeError,ValueError,OSError) as exc:
+            print(json.dumps({"version":VERSION,"status":"unavailable","reason":str(exc)}))
+            return 2
     if args.command=="anchor-observe":
         if not args.offline or any(v is None for v in anchor_args):
             p.error("anchor-observe requires --offline, exact fingerprint/size and all six displayed anchors")
