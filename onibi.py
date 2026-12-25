@@ -1,4 +1,4 @@
-"""Onibi 0.1.27: offline build-advisor scaffold, not a game decoder."""
+"""Onibi 0.1.28: offline build-advisor scaffold, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -21,6 +21,7 @@ from character_profile import profile_template, read_profile_file, synthetic_pro
 from manual_inventory import manual_template, read_manual_file
 from core_planner import core_demo, read_core_file
 from core_fusion import fusion_demo, read_fusion_file
+from build_brief import build_brief, brief_demo
 from loadout_budget import loadout_demo, manual_template as loadout_template, read_loadout_file
 from temper_preview import temper_demo, manual_template as temper_template, read_temper_file
 from remodel_preview import remodel_demo, manual_template as remodel_template, read_remodel_file
@@ -31,7 +32,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.27"
+VERSION = "0.1.28"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -509,7 +510,7 @@ def full_self_test(backend):
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "core-fusion-demo", "core-fusion-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "reference-self-test", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "core-fusion-demo", "core-fusion-check", "build-brief-demo", "build-brief-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "reference-self-test", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
     p.add_argument("--record-a", help="First catalogue hex|level|familiarity hypothesis")
     p.add_argument("--record-b", help="Second catalogue hex|level|familiarity hypothesis")
@@ -685,13 +686,13 @@ def main(argv=None) -> int:
             return 2
     if args.fingerprint and args.command != "probe":
         p.error("--fingerprint requires probe")
-    if args.profile is not None and args.command not in ("gear-check", "gear-plan", "gear-plan-multi", "remodel-check", "companion-capture"):
+    if args.profile is not None and args.command not in ("gear-check", "gear-plan", "gear-plan-multi", "remodel-check", "companion-capture", "build-brief-check"):
         p.error("--profile requires gear-check, gear-plan, gear-plan-multi, remodel-check or companion-capture")
     if (args.command == "core-fusion-check") != (args.fusion is not None):
         p.error("--fusion is required for core-fusion-check only")
     if (args.command == "core-plan-check") != (args.cores is not None):
         p.error("--cores is required for core-plan-check only")
-    if (args.command == "loadout-check") != (args.loadout is not None):
+    if (args.command == "loadout-check" and args.loadout is None) or (args.loadout is not None and args.command not in ("loadout-check","build-brief-check")):
         p.error("--loadout is required for loadout-check only")
     if (args.command == "temper-check") != (args.temper is not None):
         p.error("--temper is required for temper-check only")
@@ -727,7 +728,7 @@ def main(argv=None) -> int:
         p.error("--base and --material require soul-template")
     if (args.command == "skill-check") != (args.skills is not None):
         p.error("--skills is required for skill-check only")
-    if (args.command == "progress-check") != (args.progress is not None):
+    if (args.command == "progress-check" and args.progress is None) or (args.progress is not None and args.command not in ("progress-check","build-brief-check")):
         p.error("--progress is required for progress-check only")
     target_args = (args.set_kind, args.set_id, args.pieces)
     if args.command == "gear-plan":
@@ -735,7 +736,7 @@ def main(argv=None) -> int:
             p.error("gear-plan requires --set-kind, --set-id and --pieces")
     elif any(value is not None for value in target_args):
         p.error("Set goal options require gear-plan")
-    if (args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "gear-plan-multi", "core-plan-check", "core-fusion-check", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-plan-check", "soul-batch-check", "soul-template", "soul-check", "forge-template", "forge-check", "remodel-template", "remodel-check", "companion-capture")) != (args.input_file is not None):
+    if (args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "gear-plan-multi", "core-plan-check", "core-fusion-check", "build-brief-check", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-plan-check", "soul-batch-check", "soul-template", "soul-check", "forge-template", "forge-check", "remodel-template", "remodel-check", "companion-capture")) != (args.input_file is not None):
         p.error("Manual input commands require one local inventory file; other commands accept none")
     if args.command in ("companion-preview", "companion-self-test", "companion-capture","companion-capture-self-test"):
         from companion_window import launch_companion, CompanionError, self_test_capture
@@ -782,6 +783,9 @@ def main(argv=None) -> int:
         print(json.dumps({"version": VERSION, "status": "synthetic-temper-demo",
                           "live_verified": False, "read_bytes": 0, "temper": temper_demo()}))
         return 0
+    if args.command == "build-brief-demo":
+        print(json.dumps({"version":VERSION,"status":"synthetic-build-brief-demo","live_verified":False,"read_bytes":0,"brief":brief_demo()}))
+        return 0
     if args.command == "core-fusion-demo":
         print(json.dumps({"version":VERSION,"status":"synthetic-core-fusion-demo","live_verified":False,"read_bytes":0,"fusion":fusion_demo()}))
         return 0
@@ -809,7 +813,7 @@ def main(argv=None) -> int:
                           "live_verified": False, "read_bytes": 0,
                           "profile": profile.to_dict(), "gear": analyze_gear(snapshot, profile=profile)}))
         return 0
-    if args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "gear-plan-multi", "core-plan-check", "core-fusion-check", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-plan-check", "soul-batch-check", "soul-template", "soul-check", "forge-template", "forge-check", "remodel-template", "remodel-check"):
+    if args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "gear-plan-multi", "core-plan-check", "core-fusion-check", "build-brief-check", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-plan-check", "soul-batch-check", "soul-template", "soul-check", "forge-template", "forge-check", "remodel-template", "remodel-check"):
         try:
             snapshot = read_manual_file(Path(args.input_file))
             if args.command == "remodel-template":
@@ -862,6 +866,12 @@ def main(argv=None) -> int:
             if args.command == "temper-check":
                 result=read_temper_file(Path(args.temper)).evaluate(snapshot)
                 print(json.dumps({"version":VERSION,"status":"manual-temper-check","live_verified":False,"read_bytes":0,"temper":result}))
+                return 0
+            if args.command == "build-brief-check":
+                profile=read_profile_file(Path(args.profile)) if args.profile else None
+                budget=read_loadout_file(Path(args.loadout)) if args.loadout else None
+                progress=read_progress_file(Path(args.progress)) if args.progress else None
+                print(json.dumps({"version":VERSION,"status":"manual-build-brief-check","live_verified":False,"read_bytes":0,"brief":build_brief(snapshot,profile,budget,progress)}))
                 return 0
             if args.command == "core-fusion-check":
                 result=read_fusion_file(Path(args.fusion),snapshot)
