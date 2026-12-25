@@ -170,7 +170,15 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                     if (not capture_mode and model.card.pose is not Pose.HAPPY) or title.cget("text") != model.card.title:
                         raise CompanionError("Card navigation failed")
                     if capture_mode:
-                        if "at least 2.5 over" not in detail.cget("text") or model.card.pose is not Pose.ALERT:
+                        if model.comparison is not None:
+                            if title.cget("text")!="Hypothetical swap" or "Example candidate weapon" not in detail.cget("text"):
+                                raise CompanionError("Swap preview not displayed")
+                            next_button.invoke()
+                            if "Lose one known named-set piece" not in detail.cget("text") or model.card.pose is not Pose.ALERT:
+                                raise CompanionError("Swap risk not displayed")
+                            if not any("at least 2.5 over" in c.detail for c in model.cards):
+                                raise CompanionError("Build priority missing")
+                        elif "at least 2.5 over" not in detail.cget("text") or model.card.pose is not Pose.ALERT:
                             raise CompanionError("Build priority not displayed")
                         if test_reload is None or reload_button is None:
                             raise CompanionError("Capture test fixture unavailable")
@@ -225,12 +233,14 @@ def self_test_capture():
     from dataclasses import replace
     from inventory import Source
     from build_brief import brief_fixture
+    from gear_compare import compare_fixture
     with TemporaryDirectory() as folder:
         path=Path(folder)/"capture.json"
         profile_path=Path(folder)/"profile.json"
         loadout_path=Path(folder)/"loadout.json"
         progress_path=Path(folder)/"progress.json"
-        snap,profile,budget,progress=brief_fixture()
+        _,_,budget,progress=brief_fixture()
+        snap,profile,slot,candidate=compare_fixture()
         stamp=replace(snap.before,source=Source.MANUAL)
         def write_revision(n):
             new=replace(stamp,revision=n)
@@ -241,4 +251,4 @@ def self_test_capture():
         def mutate(valid):
             if valid: write_revision(2)
             else: path.write_text("invalid",encoding="utf-8")
-        return launch_companion(self_test=True,model=CaptureModel(path,profile_path,loadout_path,progress_path),test_reload=mutate)
+        return launch_companion(self_test=True,model=CaptureModel(path,profile_path,loadout_path,progress_path,comparison=(slot,candidate)),test_reload=mutate)
