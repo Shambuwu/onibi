@@ -1,4 +1,4 @@
-"""Onibi 0.1.34: offline build-advisor scaffold, not a game decoder."""
+"""Onibi 0.1.35: offline build-advisor scaffold, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -34,7 +34,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.34"
+VERSION = "0.1.35"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -384,10 +384,10 @@ def locale_fixture_process():
     sys.stdin.readline()
 
 
-def reference_self_test(backend,full=False,locale=False):
+def reference_self_test(backend,full=False,locale=False,scaled=False):
     from reference_observe import ReferenceEvidence
     from differential_observe import Sample
-    fixture_command="_locale_fixture" if locale else "_reference_fixture"
+    fixture_command="_scaled_record_fixture" if scaled else "_locale_fixture" if locale else "_reference_fixture"
     command=[sys.executable,fixture_command] if getattr(sys,"frozen",False) else [sys.executable,os.path.abspath(__file__),fixture_command]
     child=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
     try:
@@ -399,7 +399,7 @@ def reference_self_test(backend,full=False,locale=False):
             addr=fixture["address"]
             a=Sample("Example Fists",(123,234,345,456,567,678))
             b=Sample("Example Sword",(124,235,346,457,568,679))
-            if full or locale:
+            if full or locale or scaled:
                 from anchor_observe import Region
                 from full_observe import eligible
                 from full_reference_observe import run_full_reference
@@ -417,6 +417,14 @@ def reference_self_test(backend,full=False,locale=False):
                         if not addr<=p or p+n>addr+length:
                             raise ProbeError("Outside reference fixture")
                         return backend.read_exact(h,p,n)
+                if scaled:
+                    from scaled_record_observe import run_scaled_record
+                    from record_observe import RecordSample
+                    result=run_scaled_record(FixtureBackend(),handle,a,b,RecordSample("A1B2",123,234),RecordSample("C3D4",124,235))
+                    check=result["record_recheck"]
+                    if not result["scan"]["coverage_complete"] or not check or [v["hundredths"] for v in check["rechecked"]]!=[1,1] or not any(p["pairs"]==1 and p["encoding"]=="hundredths" for p in check["same_region_serialized_stride_pairs"]):
+                        raise ProbeError("Scaled record fixture mismatch")
+                    return {**result,"status":"pass","fixture":"synthetic-scaled-record-child"}
                 if locale:
                     from locale_key_observe import run_locale_key
                     result=run_locale_key(FixtureBackend(),handle,a,b)
@@ -447,6 +455,19 @@ def reference_self_test(backend,full=False,locale=False):
         if child.stdout:
             child.stdout.close()
 
+
+def scaled_record_fixture_process():
+    import struct
+    buf=C.create_string_buffer(12288)
+    address=(C.addressof(buf)+4095)&~4095
+    data=bytearray(8192)
+    for at,code,level,raw in ((4090,"A1B2",123,23499),(4234,"C3D4",124,23537)):
+        data[at:at+2]=bytes.fromhex(code)
+        data[at+6:at+8]=struct.pack("<H",level)
+        data[at+12:at+16]=struct.pack("<I",raw)
+    C.memmove(address,bytes(data),len(data))
+    print(json.dumps({"address":address,"length":len(data)}),flush=True)
+    sys.stdin.readline()
 
 def record_fixture_process():
     import struct
@@ -616,9 +637,9 @@ def familiarity_self_test(backend):
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "gear-compare-demo", "gear-compare", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "core-fusion-demo", "core-fusion-check", "build-brief-demo", "build-brief-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "full-reference-observe", "locale-key-observe", "diagnostic-session", "familiarity-session", "familiarity-self-test", "_familiarity_fixture", "diagnostic-session-self-test", "reference-self-test", "full-reference-self-test", "locale-key-self-test", "_locale_fixture", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "gear-compare-demo", "gear-compare", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "core-fusion-demo", "core-fusion-check", "build-brief-demo", "build-brief-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "full-reference-observe", "locale-key-observe", "scaled-record-self-test", "_scaled_record_fixture", "diagnostic-session", "familiarity-session", "familiarity-self-test", "_familiarity_fixture", "diagnostic-session-self-test", "reference-self-test", "full-reference-self-test", "locale-key-self-test", "_locale_fixture", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
-    p.add_argument("--measurement", choices=["reference","locale-key"], help="Fixed user-selected diagnostic-session measurement")
+    p.add_argument("--measurement", choices=["reference","locale-key","scaled-record"], help="Fixed user-selected diagnostic-session measurement")
     p.add_argument("--session-dir", help="Fresh absolute local diagnostic session directory")
     p.add_argument("--record-a", help="First catalogue hex|level|familiarity hypothesis")
     p.add_argument("--record-b", help="Second catalogue hex|level|familiarity hypothesis")
@@ -710,7 +731,12 @@ def main(argv=None) -> int:
     if args.command in ("diagnostic-session","full-reference-observe","locale-key-observe"):
         if not args.offline or any(v is None for v in (args.expected_build,args.expected_size,args.diff_a,args.diff_b)):
             p.error("Exact offline game build/size and both visible samples required")
-        if any(v is not None for v in anchor_args[2:]) or args.segment is not None or args.record_a is not None or args.record_b is not None or args.input_file is not None:
+        scaled=args.measurement=="scaled-record"
+        if scaled and (args.record_a is None or args.record_b is None):
+            p.error("Scaled-record measurement requires the two catalogue hypotheses")
+        if not scaled and (args.record_a is not None or args.record_b is not None):
+            p.error("Catalogue hypotheses require scaled-record measurement")
+        if any(v is not None for v in anchor_args[2:]) or args.segment is not None or args.input_file is not None:
             p.error("Unrelated observation options")
         from full_reference_observe import bind_game_full_reference
         from diagnostic_session import run_session,SessionError
@@ -718,12 +744,14 @@ def main(argv=None) -> int:
         from anchor_observe import AnchorError
         try:
             a,b=parse_sample(args.diff_a),parse_sample(args.diff_b)
-            preset="locale-key" if args.command=="locale-key-observe" or args.measurement=="locale-key" else "reference"
+            preset="scaled-record" if scaled else "locale-key" if args.command=="locale-key-observe" or args.measurement=="locale-key" else "reference"
+            from record_observe import parse_record
+            ra,rb=(parse_record(args.record_a),parse_record(args.record_b)) if scaled else (None,None)
             with bind_game_full_reference(WinReadOnly(),a,b,args.expected_build,args.expected_size,
-                select_game=select_game,fingerprint_file=fingerprint_file,preset=preset,
+                select_game=select_game,fingerprint_file=fingerprint_file,preset=preset,record_a=ra,record_b=rb,
                 progress=lambda phase,n,total: print(f"{phase}: {n/1024**3:.2f} / {total/1024**3:.2f} GiB",file=sys.stderr,flush=True)) as measure:
                 if args.command=="diagnostic-session":
-                    result=run_session(Path(args.session_dir),measure,VERSION,measurement="locale-key-header" if preset=="locale-key" else "exact-name-reference",report=lambda msg:print(msg,flush=True))
+                    result=run_session(Path(args.session_dir),measure,VERSION,measurement="scaled-record-header" if scaled else "locale-key-header" if preset=="locale-key" else "exact-name-reference",report=lambda msg:print(msg,flush=True))
                     return 0 if result["status"] in ("completed","session-expired","user-stopped") else 2
                 print(json.dumps({"version":VERSION,**measure()}))
                 return 0
@@ -815,15 +843,18 @@ def main(argv=None) -> int:
             return 2
     elif args.diff_a is not None or args.diff_b is not None:
         p.error("Samples require diff-observe or reference-observe")
+    if args.command=="_scaled_record_fixture":
+        scaled_record_fixture_process()
+        return 0
     if args.command=="_locale_fixture":
         locale_fixture_process()
         return 0
     if args.command=="_reference_fixture":
         reference_fixture_process()
         return 0
-    if args.command in ("reference-self-test","full-reference-self-test","locale-key-self-test"):
+    if args.command in ("reference-self-test","full-reference-self-test","locale-key-self-test","scaled-record-self-test"):
         try:
-            result=reference_self_test(WinReadOnly(),full=args.command=="full-reference-self-test",locale=args.command=="locale-key-self-test")
+            result=reference_self_test(WinReadOnly(),full=args.command=="full-reference-self-test",locale=args.command=="locale-key-self-test",scaled=args.command=="scaled-record-self-test")
             print(json.dumps({"version":VERSION,**result}))
             return 0
         except (ProbeError,ValueError,OSError) as exc:

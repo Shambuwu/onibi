@@ -83,13 +83,19 @@ def run_full_reference(backend,handle,a,b,*,budget=MAX_BYTES,seconds=MAX_SECONDS
             "scope":"Bounded ordinary committed data passes, exact known names and literal references only; coverage and stability reported separately; not verified inventory."}
 
 @contextmanager
-def bind_game_full_reference(backend,a,b,expected_sha256,expected_size,*,select_game,fingerprint_file,progress=None,preset="reference"):
+def bind_game_full_reference(backend,a,b,expected_sha256,expected_size,*,select_game,fingerprint_file,progress=None,preset="reference",record_a=None,record_b=None):
     """Pin one read-only process handle for the user-started session."""
     if preset=="reference":
         observe=run_full_reference
     elif preset=="locale-key":
         from locale_key_observe import run_locale_key
         observe=run_locale_key
+    elif preset=="scaled-record":
+        from scaled_record_observe import run_scaled_record,matched_sample
+        matched_sample(a,b,record_a,record_b)
+        def observe(backend,handle,a,b,progress=None):
+            return run_scaled_record(backend,handle,a,b,record_a,record_b,
+                                     progress=(lambda read,total:progress("scaled-record",read,total)) if progress else None)
     else: raise AnchorError("Unknown fixed measurement preset")
     if a.name==b.name or not isinstance(expected_sha256,str) or not re.fullmatch(r"[a-f0-9]{64}",expected_sha256) or type(expected_size) is not int or expected_size<=0:
         raise AnchorError("Two distinct anchors and exact expected disk fingerprint required")

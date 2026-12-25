@@ -2,7 +2,17 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
-## v0.1.34 — gear swap comparison
+## v0.1.35 — scaled record inventory hypothesis
+
+The new fixed scaled-record diagnostic session tests whether the game has a historical serialized-like equipment record at a live readable location. Two user-confirmed item names, visible levels/familiarity and provisional catalogue codes are required. The source catalogue and historical save format are hypotheses only. The reader separately checks exact raw familiarity and a possible hundredths range (100 × displayed value through +99), verifies matching level and catalogue ID in both byte orientations, and counts shared nearby relative profiles. Candidate headers are rechecked with the same original region and exact values; reports show only counts, relative hypotheses and coverage, never addresses or unknown bytes. A match does not establish a live inventory reader, ownership or equipped item identity.
+
+Example fictional input (replace all anchors and exact fingerprint with actual observed values):
+
+    Onibi.exe diagnostic-session --measurement scaled-record --offline --expected-build <sha256> --expected-size <bytes> --session-dir C:\Dev\Onibi\diagnostic-004 --diff-a "Example Fists|123|234|345|456|567|678" --diff-b "Example Sword|124|235|346|457|568|679" --record-a "A1B2|123|234" --record-b "C3D4|124|235"
+
+The first pass starts automatically. Do not repeat an identical pass; if there is evidence, corroborate with the user-driven Familiarity-change diagnostic. Windows synthetic child verifies a header spanning a page, fractional scaled values, two records with the historical stride and exact recheck. This is not a game/cheat script, and never modifies game memory or touches saves.
+
+### Gear swap comparison
 
 Compare a specific owned item to the item in one equipped slot without changing the game:
 
@@ -46,7 +56,7 @@ py -3 onibi.py planner-demo
 py -3 -m unittest -v
 ```
 
-Or download `Onibi-0.1.34-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
+Or download `Onibi-0.1.35-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
 
 ## Inventory contract (schema v1)
 
