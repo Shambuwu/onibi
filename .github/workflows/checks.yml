@@ -49,7 +49,7 @@ jobs:
           $refFull = & .\dist\Onibi\Onibi.exe full-reference-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $refFull.status -ne 'pass' -or $refFull.fixture -ne 'synthetic-full-reference-child' -or $refFull.name_pass.coverage_complete -ne $true -or $refFull.reference_pass.coverage_complete -ne $true -or $refFull.live_layout_verified -ne $false) { throw 'Full reference fixture failed' }
           $fam = & .\dist\Onibi\Onibi.exe familiarity-self-test | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $fam.status -ne "pass" -or $fam.fixture -ne "synthetic-familiarity-child" -or $fam.phases.Count -ne 2 -or $fam.live_layout_verified -ne $false) { throw "Familiarity fixture failed" }
+          if ($LASTEXITCODE -ne 0 -or $fam.status -ne "pass" -or $fam.fixture -ne "synthetic-familiarity-child" -or $fam.phases.Count -ne 2 -or $fam.record_binding.phases[1].retained.catalogue -ne 1 -or $fam.live_layout_verified -ne $false) { throw "Familiarity fixture failed" }
           $scaled = & .\dist\Onibi\Onibi.exe scaled-record-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $scaled.status -ne "pass" -or $scaled.fixture -ne "synthetic-scaled-record-child" -or $scaled.record_recheck.rechecked[0].hundredths -ne 1 -or $scaled.record_recheck.rechecked[1].hundredths -ne 1 -or $scaled.live_layout_verified -ne $false) { throw "Scaled record fixture failed" }
           $localeKey = & .\dist\Onibi\Onibi.exe locale-key-self-test | ConvertFrom-Json
@@ -208,7 +208,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.38-win64
+          name: Onibi-0.1.39-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -228,7 +228,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.38-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.39-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'dashboard.html'))) { throw 'Companion dashboard missing' }
@@ -246,7 +246,7 @@ jobs:
           $refFull = & (Join-Path $target 'Onibi.exe') full-reference-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $refFull.status -ne 'pass' -or $refFull.fixture -ne 'synthetic-full-reference-child' -or $refFull.name_pass.coverage_complete -ne $true -or $refFull.reference_pass.coverage_complete -ne $true -or $refFull.live_layout_verified -ne $false) { throw 'Full reference fixture failed' }
           $fam = & (Join-Path $target 'Onibi.exe') familiarity-self-test | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $fam.status -ne "pass" -or $fam.fixture -ne "synthetic-familiarity-child" -or $fam.phases.Count -ne 2 -or $fam.live_layout_verified -ne $false) { throw "Familiarity fixture failed" }
+          if ($LASTEXITCODE -ne 0 -or $fam.status -ne "pass" -or $fam.fixture -ne "synthetic-familiarity-child" -or $fam.phases.Count -ne 2 -or $fam.record_binding.phases[1].retained.catalogue -ne 1 -or $fam.live_layout_verified -ne $false) { throw "Familiarity fixture failed" }
           $scaled = & (Join-Path $target 'Onibi.exe') scaled-record-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $scaled.status -ne "pass" -or $scaled.fixture -ne "synthetic-scaled-record-child" -or $scaled.record_recheck.rechecked[0].hundredths -ne 1 -or $scaled.record_recheck.rechecked[1].hundredths -ne 1 -or $scaled.live_layout_verified -ne $false) { throw "Scaled record fixture failed" }
           $localeKey = & (Join-Path $target 'Onibi.exe') locale-key-self-test | ConvertFrom-Json
@@ -401,8 +401,8 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.38-Setup
-          path: release/Onibi-0.1.38-Setup.exe
+          name: Onibi-0.1.39-Setup
+          path: release/Onibi-0.1.39-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04
