@@ -2,7 +2,17 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
-## v0.1.33 — controlled familiarity change diagnostic
+## v0.1.34 — gear swap comparison
+
+Compare a specific owned item to the item in one equipped slot without changing the game:
+
+    Onibi.exe gear-compare manual.json --compare-slot melee_1 --candidate-id local-item-id --profile profile.json
+
+The optional matched profile adds declared effect-minimum checks; omit it to keep requirements unknown. The output lists numeric differences (level, +value, familiarity and individual item weight), exact physical set/Grace membership changes and per-group count bounds, exact effect-text additions/removals preserving duplicates, and prioritized risk/unknown checks. No rarity/DPS score, set tier activation, equip legality, total weight/agility or active effect is inferred. Empty slots are not zero-level equipment, and candidates already assigned elsewhere cannot be reused. Partial, missing or incompatible input withholds the comparison. Run gear-compare-demo for a fictional example.
+
+The same optional --compare-slot and --candidate-id pair works with companion-capture and places the hypothetical swap and warnings first, followed by item progression, weight and effects. The normal build brief follows. A newly absent candidate clears the comparison on explicit reload, not the valid remaining capture. Actual Windows packaged and installed GUI smoke exercises the warning card and newer capture reload. No live support implied.
+
+### Controlled familiarity change diagnostic
 
 A distinct user-driven offline test: same equipped weapon, record its displayed Familiarity, close the equipment menu, then start the foreground session. Use the weapon normally until the number actually increases, verify the displayed value, close the menu and enter the new integer in the console. Repeat once if possible (Esc stops). No automatic game inputs or writes. The baseline uses bounded ordinary readable regions and retains only exact aligned u16/u32 or u32 hundredths-range candidates. A historical serialized-save note suggests scale 100, but the live encoding is unverified. Only previously retained locations are rechecked in page-sized batches, on the pinned original region map. Caps, coverage, changed regions and interruption are explicit; no addresses, raw bytes or ownership claims.
 
@@ -36,7 +46,7 @@ py -3 onibi.py planner-demo
 py -3 -m unittest -v
 ```
 
-Or download `Onibi-0.1.33-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
+Or download `Onibi-0.1.34-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
 
 ## Inventory contract (schema v1)
 
