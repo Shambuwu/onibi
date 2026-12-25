@@ -1,4 +1,4 @@
-"""Onibi 0.1.13: offline build-advisor scaffold, not a game decoder."""
+"""Onibi 0.1.14: offline build-advisor scaffold, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -20,10 +20,11 @@ from character_profile import profile_template, read_profile_file, synthetic_pro
 from manual_inventory import manual_template, read_manual_file
 from loadout_budget import loadout_demo, manual_template as loadout_template, read_loadout_file
 from temper_preview import temper_demo, manual_template as temper_template, read_temper_file
+from soul_match import soul_demo, manual_template as soul_template, read_soul_file
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.13"
+VERSION = "0.1.14"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -207,8 +208,11 @@ def self_test(backend) -> dict:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "companion-preview", "companion-self-test", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-demo", "soul-template", "soul-check", "companion-preview", "companion-self-test", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
+    p.add_argument("--soul", help="Explicit local Soul Match JSON file (soul-check only)")
+    p.add_argument("--base", help="Owned base ID (soul-template only)")
+    p.add_argument("--material", help="Owned material ID (soul-template only)")
     p.add_argument("--skills", help="Explicit local skill JSON file (skill-check only)")
     p.add_argument("--progress", help="Explicit local progression JSON file (progress-check only)")
     p.add_argument("--temper", help="Explicit local Tempering JSON file (temper-check only)")
@@ -234,6 +238,13 @@ def main(argv=None) -> int:
             p.error("temper-template requires --target and --effect-index")
     elif args.target is not None or args.effect_index is not None:
         p.error("Target and effect index require temper-template")
+    if (args.command == "soul-check") != (args.soul is not None):
+        p.error("--soul is required for soul-check only")
+    if args.command == "soul-template":
+        if args.base is None or args.material is None:
+            p.error("soul-template requires --base and --material")
+    elif args.base is not None or args.material is not None:
+        p.error("--base and --material require soul-template")
     if (args.command == "skill-check") != (args.skills is not None):
         p.error("--skills is required for skill-check only")
     if (args.command == "progress-check") != (args.progress is not None):
@@ -244,7 +255,7 @@ def main(argv=None) -> int:
             p.error("gear-plan requires --set-kind, --set-id and --pieces")
     elif any(value is not None for value in target_args):
         p.error("Set goal options require gear-plan")
-    if (args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check")) != (args.input_file is not None):
+    if (args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-template", "soul-check")) != (args.input_file is not None):
         p.error("Manual input commands require one local inventory file; other commands accept none")
     if args.command in ("companion-preview", "companion-self-test"):
         from companion_window import launch_companion, CompanionError
@@ -257,6 +268,9 @@ def main(argv=None) -> int:
             return 2
     if args.command == "inventory-template":
         print(json.dumps(manual_template().to_dict(), indent=2))
+        return 0
+    if args.command == "soul-demo":
+        print(json.dumps({"version": VERSION, "status": "synthetic-soul-demo", "live_verified": False, "read_bytes": 0, "soul": soul_demo()}))
         return 0
     if args.command == "skill-demo":
         print(json.dumps({"version": VERSION, "status": "synthetic-skill-demo", "live_verified": False, "read_bytes": 0, "skills": skill_demo()}))
@@ -287,9 +301,16 @@ def main(argv=None) -> int:
                           "live_verified": False, "read_bytes": 0,
                           "profile": profile.to_dict(), "gear": analyze_gear(snapshot, profile=profile)}))
         return 0
-    if args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check"):
+    if args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-template", "soul-check"):
         try:
             snapshot = read_manual_file(Path(args.input_file))
+            if args.command == "soul-template":
+                print(json.dumps(soul_template(snapshot,args.base,args.material).to_dict(),indent=2))
+                return 0
+            if args.command == "soul-check":
+                result=read_soul_file(Path(args.soul)).evaluate(snapshot)
+                print(json.dumps({"version":VERSION,"status":"manual-soul-check","live_verified":False,"read_bytes":0,"soul":result}))
+                return 0
             if args.command == "skill-template":
                 print(json.dumps(skill_template(snapshot).to_dict(),indent=2))
                 return 0

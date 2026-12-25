@@ -56,8 +56,20 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $progress.status -ne 'synthetic-progress-demo' -or $progress.progress.current.value -ne 'wise' -or $progress.progress.next_stage -ne 'nioh' -or $progress.progress.next_access -ne 'unknown' -or $progress.progress.roadmap.Count -ne 7 -or $progress.live_verified -ne $false -or $progress.read_bytes -ne 0) { throw 'Synthetic progression demo invalid' }
           $skill = & .\dist\Onibi\Onibi.exe skill-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $skill.status -ne 'synthetic-skill-demo' -or $skill.skills.route.status -ne 'declared-route-found' -or $skill.skills.route.steps.Count -ne 2 -or $skill.skills.route.spent.'example-weapon' -ne 3 -or $skill.skills.commands[1].status -ne 'assigned-unlearned' -or $skill.live_verified -ne $false -or $skill.read_bytes -ne 0) { throw 'Skill demo invalid' }
+          $soul = & .\dist\Onibi\Onibi.exe soul-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $soul.status -ne 'synthetic-soul-demo' -or $soul.soul.status -ne 'declared-preview' -or $soul.soul.affordability -ne 'insufficient' -or $soul.soul.costs[0].deficit -ne 300 -or $soul.soul.effects.removed[0] -ne 'Example useful effect' -or $soul.soul.preservation -ne 'review-changes' -or $null -ne $soul.soul.recommendation -or $soul.live_verified -ne $false -or $soul.read_bytes -ne 0) { throw 'Soul Match demo invalid' }
           & .\dist\Onibi\Onibi.exe inventory-template | Set-Content -Encoding utf8 $manualPath
           if ($LASTEXITCODE -ne 0) { throw 'Manual template failed' }
+          $soulPath = Join-Path $env:RUNNER_TEMP 'onibi-soul-fixture.json'
+          & .\dist\Onibi\Onibi.exe soul-template $manualPath --base base --material donor | Set-Content -Encoding utf8 $soulPath
+          if ($LASTEXITCODE -ne 0) { throw 'Soul Match template failed' }
+          $manualSoul = & .\dist\Onibi\Onibi.exe soul-check $manualPath --soul $soulPath | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $manualSoul.status -ne 'manual-soul-check' -or $manualSoul.soul.reason -ne 'inventory_not_complete' -or $manualSoul.live_verified -ne $false) { throw 'Manual Soul Match check invalid' }
+          $staleSoul = Get-Content -Raw $soulPath | ConvertFrom-Json
+          $staleSoul.revision = 999
+          $staleSoul | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $soulPath
+          & .\dist\Onibi\Onibi.exe soul-check $manualPath --soul $soulPath
+          if ($LASTEXITCODE -ne 2) { throw 'Stale Soul Match data accepted' }
           $skillPath = Join-Path $env:RUNNER_TEMP 'onibi-skills-fixture.json'
           & .\dist\Onibi\Onibi.exe skill-template $manualPath | Set-Content -Encoding utf8 $skillPath
           if ($LASTEXITCODE -ne 0) { throw 'Skill template failed' }
@@ -129,7 +141,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.13-win64
+          name: Onibi-0.1.14-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -149,7 +161,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.13-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.14-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'dashboard.html'))) { throw 'Companion dashboard missing' }
@@ -177,8 +189,20 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $progress.status -ne 'synthetic-progress-demo' -or $progress.progress.current.value -ne 'wise' -or $progress.progress.next_stage -ne 'nioh' -or $progress.progress.next_access -ne 'unknown' -or $progress.progress.roadmap.Count -ne 7 -or $progress.live_verified -ne $false -or $progress.read_bytes -ne 0) { throw 'Synthetic progression demo invalid' }
           $skill = & (Join-Path $target 'Onibi.exe') skill-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $skill.status -ne 'synthetic-skill-demo' -or $skill.skills.route.status -ne 'declared-route-found' -or $skill.skills.route.steps.Count -ne 2 -or $skill.skills.route.spent.'example-weapon' -ne 3 -or $skill.skills.commands[1].status -ne 'assigned-unlearned' -or $skill.live_verified -ne $false -or $skill.read_bytes -ne 0) { throw 'Skill demo invalid' }
+          $soul = & (Join-Path $target 'Onibi.exe') soul-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $soul.status -ne 'synthetic-soul-demo' -or $soul.soul.status -ne 'declared-preview' -or $soul.soul.affordability -ne 'insufficient' -or $soul.soul.costs[0].deficit -ne 300 -or $soul.soul.effects.removed[0] -ne 'Example useful effect' -or $soul.soul.preservation -ne 'review-changes' -or $null -ne $soul.soul.recommendation -or $soul.live_verified -ne $false -or $soul.read_bytes -ne 0) { throw 'Soul Match demo invalid' }
           & (Join-Path $target 'Onibi.exe') inventory-template | Set-Content -Encoding utf8 $manualPath
           if ($LASTEXITCODE -ne 0) { throw 'Manual template failed' }
+          $soulPath = Join-Path $env:RUNNER_TEMP 'onibi-soul-fixture.json'
+          & (Join-Path $target 'Onibi.exe') soul-template $manualPath --base base --material donor | Set-Content -Encoding utf8 $soulPath
+          if ($LASTEXITCODE -ne 0) { throw 'Soul Match template failed' }
+          $manualSoul = & (Join-Path $target 'Onibi.exe') soul-check $manualPath --soul $soulPath | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $manualSoul.status -ne 'manual-soul-check' -or $manualSoul.soul.reason -ne 'inventory_not_complete' -or $manualSoul.live_verified -ne $false) { throw 'Manual Soul Match check invalid' }
+          $staleSoul = Get-Content -Raw $soulPath | ConvertFrom-Json
+          $staleSoul.revision = 999
+          $staleSoul | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $soulPath
+          & (Join-Path $target 'Onibi.exe') soul-check $manualPath --soul $soulPath
+          if ($LASTEXITCODE -ne 2) { throw 'Stale Soul Match data accepted' }
           $skillPath = Join-Path $env:RUNNER_TEMP 'onibi-skills-fixture.json'
           & (Join-Path $target 'Onibi.exe') skill-template $manualPath | Set-Content -Encoding utf8 $skillPath
           if ($LASTEXITCODE -ne 0) { throw 'Skill template failed' }
@@ -246,8 +270,8 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.13-Setup
-          path: release/Onibi-0.1.13-Setup.exe
+          name: Onibi-0.1.14-Setup
+          path: release/Onibi-0.1.14-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04

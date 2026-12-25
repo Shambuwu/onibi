@@ -91,26 +91,30 @@ class TemperOffer:
                           "value":[r.to_dict() for r in self.costs.value] if self.costs.known else None}}
 
     def affordability(self, balances: dict):
-        rows = []
-        if not self.costs.known:
-            return "unknown", rows
-        for cost in self.costs.value:
-            balance = balances.get(cost.key, Observation.missing())
-            required = cost.amount.value if cost.amount.known else None
-            available = balance.value if balance.known else None
-            if required == 0:
-                state, deficit = "enough", 0
-            elif required is None or available is None:
-                state, deficit = "unknown", None
-            elif available < required:
-                state, deficit = "insufficient", required - available
-            else:
-                state, deficit = "enough", 0
-            rows.append({"kind":cost.kind.value,"id":cost.resource_id,"required":required,
-                         "available":available,"status":state,"deficit":deficit})
-        flags = {r["status"] for r in rows}
-        return ("insufficient" if "insufficient" in flags else
-                "unknown" if "unknown" in flags else "affordable"), rows
+        return resource_affordability(self.costs, balances)
+
+
+def resource_affordability(costs: Observation[tuple[Resource, ...]], balances: dict):
+    rows = []
+    if not costs.known:
+        return "unknown", rows
+    for cost in costs.value:
+        balance = balances.get(cost.key, Observation.missing())
+        required = cost.amount.value if cost.amount.known else None
+        available = balance.value if balance.known else None
+        if required == 0:
+            state, deficit = "enough", 0
+        elif required is None or available is None:
+            state, deficit = "unknown", None
+        elif available < required:
+            state, deficit = "insufficient", required - available
+        else:
+            state, deficit = "enough", 0
+        rows.append({"kind":cost.kind.value,"id":cost.resource_id,"required":required,
+                     "available":available,"status":state,"deficit":deficit})
+    flags = {r["status"] for r in rows}
+    return ("insufficient" if "insufficient" in flags else
+            "unknown" if "unknown" in flags else "affordable"), rows
 
 
 @dataclass(frozen=True)
