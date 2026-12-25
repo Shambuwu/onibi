@@ -29,9 +29,12 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("Removed text",html)
         self.assertIn("Declared result matches",html)
         self.assertIn("Declared marker: white",html)
+        self.assertIn('id="forge-single">Affordable',html)
+        self.assertIn('id="forge-batch">Insufficient',html)
+        self.assertIn("Short 200",html)
         self.assertIn("0 bytes", html)
         self.assertIn("connect-src 'none'", html)
-        self.assertIn("Eight independent fictional examples", html)
+        self.assertIn("Nine independent fictional examples", html)
         self.assertNotIn('src="http', html)
 
     def test_safe_text(self):

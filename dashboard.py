@@ -11,6 +11,7 @@ from gear_rules import analyze_gear, gear_demo
 from onibi import VERSION
 from loadout_budget import loadout_demo
 from temper_preview import temper_demo
+from forge_recipe import forge_demo
 from soul_match import soul_demo
 from skill_plan import skill_demo
 from progression import progression_demo, GUIDES, Stage
@@ -238,6 +239,28 @@ def soul_panel(result: dict) -> str:
     <div class="note">A higher level does not make the trade worthwhile. Verify donor value and inheritance rules; no game operation was performed.</div>
     """
 
+def forge_panel(result: dict) -> str:
+    batch=result["batch"]
+    output=result["output"] or {}
+    rarity=output.get("possible_rarities",{})
+    options=", ".join(h(v) for v in rarity.get("value",[]) or []) if rarity.get("state")=="observed" else "Unknown"
+    rows="".join(f'<li><span>{h(r["id"])}<br><small>{h(r["batch_cost"])} batch + {h(r["reserve"])} reserve / {h(r["available"])} owned</small></span>'
+                 f'<strong>{"Short "+h(r["minimum_deficit"]) if r["status"]=="insufficient" else h(r["status"].capitalize())}</strong></li>'
+                 for r in batch["rows"])
+    return f"""
+    <p class="eyebrow">09 / FORGE · FICTIONAL RECIPE QUOTE</p>
+    <h2>Budget before crafting</h2>
+    <p>Declared recipe: {h(result["recipe_id"])} · {h(result["availability"].replace("-"," "))}</p>
+    <div class="metrics">
+      <div class="metric"><label>One attempt</label><strong id="forge-single">{h(result["single_attempt"]["status"].capitalize())}</strong></div>
+      <div class="metric"><label>Requested attempts</label><strong>{h(result["count"])}</strong><small>{h(batch["quote_scope"].replace("-"," "))}</small></div>
+      <div class="metric"><label>With reserves</label><strong id="forge-batch">{h(batch["status"].capitalize())}</strong></div>
+    </div>
+    <h3>Declared resource needs including reserves</h3><ul class="requirements" id="forge-costs">{rows or "<li>Unknown</li>"}</ul>
+    <h3>Displayed possible rarities</h3><p id="forge-output">{options}</p>
+    <div class="note">Possible outcomes are not guarantees. Roll probability and expected attempts are unknown. No item or currency was spent.</div>
+    """
+
 CSS = """
 :root{color-scheme:dark;--ink:#131416;--panel:#1d2123;--line:#393934;--gold:#e4b97b;--cream:#f3e8d7;--muted:#c0b9ac;--teal:#b2e0d1;--amber:#f5c780}
 *{box-sizing:border-box}html{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#141719;color:var(--cream)}
@@ -256,7 +279,7 @@ button[aria-pressed=true]{color:var(--cream);background:#483b2d;border-color:#a7
 button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .panel{padding:clamp(18px,3vw,30px)}[hidden]{display:none!important}.eyebrow{font-size:10px;font-weight:800;letter-spacing:.11em;color:var(--gold);margin:0 0 10px}h2{font-family:Georgia,serif;font-size:clamp(23px,3vw,33px);font-weight:400;margin:0 0 9px}h3{font-size:15px;font-weight:600;letter-spacing:.035em;margin:25px 0 10px}p{line-height:1.55;color:var(--muted);margin:0 0 16px}
 .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:24px}.metric,.stat{display:flex;flex-direction:column;justify-content:space-between;gap:7px;min-width:0;background:#171b1c;border:1px solid #43413b;border-radius:6px;padding:14px 12px}
-.metric label,.stat label{font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}.metric strong{font:400 clamp(22px,3.8vw,32px) Georgia,serif;color:#f1ddba}.metric.good strong{color:var(--teal)}small{font-size:11px;color:var(--muted)}
+.metric label,.stat label{font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}.metric strong{font:400 clamp(22px,3.8vw,32px) Georgia,serif;color:#f1ddba}.metric strong{overflow-wrap:anywhere}.metric.good strong{color:var(--teal)}small{font-size:11px;color:var(--muted)}
 .changes,.requirements{list-style:none;padding:0;margin:0;display:grid;gap:7px}.changes li,.requirements li{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:11px;background:#15191a;border-left:3px solid #947346;border-radius:4px;font-size:13px;color:var(--muted)}
 .changes strong,.requirements strong{color:var(--teal);overflow-wrap:anywhere}.changes b{color:var(--gold)}.slot{font-size:10px;border:1px solid #5b5248;padding:4px 5px;border-radius:3px;text-transform:uppercase}.requirements li span:first-child{flex:1}
 .note{font-size:12px;color:#d4c6b5;border-top:1px solid var(--line);margin-top:22px;padding-top:14px;line-height:1.6}
@@ -280,7 +303,8 @@ SCRIPT = """
     temper: {pose:'thinking', text:'Compare the declared costs first. The expensive example needs more gold and material.'},
     progress: {pose:'idle', text:'Build for your current stage, not an endgame reward that you cannot access yet.'},
     skills: {pose:'thinking', text:'This fictional route fits its declared points. Learn and assign are separate checks.'},
-    soul: {pose:'alert', text:'The example costs too much gold and drops an existing effect. Compare the donor and preview before spending.'}
+    soul: {pose:'alert', text:'The example costs too much gold and drops an existing effect. Compare the donor and preview before spending.'},
+    forge: {pose:'alert', text:'One fictional attempt fits, but three attempts would eat into the declared gold and material reserve.'}
   };
   const buttons = [...document.querySelectorAll('button[data-view]')];
   function select(view) {
@@ -306,7 +330,7 @@ def render_dashboard() -> str:
 <title>Onibi · Local companion preview</title><style>{CSS}</style></head>
 <body><main>
 <header><h1 class="brand">ONIBI<small>Way of the companion · v{h(VERSION)}</small></h1><span class="status">DEMO ONLY · NOT LIVE</span></header>
-<div class="notice"><b>Offline preview.</b> Eight independent fictional examples. No game process or actual inventory is read.</div>
+<div class="notice"><b>Offline preview.</b> Nine independent fictional examples. No game process or actual inventory is read.</div>
 <div class="layout"><section class="card" aria-label="Build advisor demo">
 <nav aria-label="Example views">
 <button data-view="planner" aria-pressed="true" aria-controls="planner">Set planner</button>
@@ -317,6 +341,7 @@ def render_dashboard() -> str:
 <button data-view="progress" aria-pressed="false" aria-controls="progress">Roadmap</button>
 <button data-view="skills" aria-pressed="false" aria-controls="skills">Skills</button>
 <button data-view="soul" aria-pressed="false" aria-controls="soul">Soul Match</button>
+<button data-view="forge" aria-pressed="false" aria-controls="forge">Forge</button>
 </nav>
 <section id="planner" class="panel">{planner_panel(plan)}</section>
 <section id="character" class="panel" hidden>{character_panel(profile.to_dict(), char_gear)}</section>
@@ -326,6 +351,7 @@ def render_dashboard() -> str:
 <section id="progress" class="panel" hidden>{progress_panel(progression_demo())}</section>
 <section id="skills" class="panel" hidden>{skill_panel(skill_demo())}</section>
 <section id="soul" class="panel" hidden>{soul_panel(soul_demo())}</section>
+<section id="forge" class="panel" hidden>{forge_panel(forge_demo())}</section>
 </section>
 <aside class="side" aria-label="Onibi companion"><div class="badge">Your spirit companion</div><h2>Onibi</h2>
 <iframe id="mascot" title="Animated Onibi cat" sandbox="allow-scripts" src="mascot/mascot.html?state=happy"></iframe>

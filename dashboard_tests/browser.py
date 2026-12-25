@@ -92,6 +92,11 @@ class DashboardBrowser(unittest.TestCase):
         self.assertIn("Declared result matches",p.locator("#soul-inheritance").inner_text())
         self.assertIn("Example donor effect",p.locator("#soul-inheritance").inner_text())
         self.assert_pose("alert")
+        p.get_by_role("button", name="Forge", exact=True).click()
+        self.assertEqual(p.locator("#forge-single").inner_text(),"Affordable")
+        self.assertEqual(p.locator("#forge-batch").inner_text(),"Insufficient")
+        self.assertIn("Short 200",p.locator("#forge-costs").inner_text())
+        self.assert_pose("alert")
         p.get_by_role("button", name="Set planner").click()
         self.assert_pose("happy")
         self.assertIn("DEMO ONLY", p.locator(".status").inner_text())
@@ -99,7 +104,7 @@ class DashboardBrowser(unittest.TestCase):
     def test_responsive_no_overflow(self):
         for width in (320,390,768,1100):
             self.page.set_viewport_size({"width":width,"height":760})
-            for label in ("Set planner", "Attributes", "Gear check", "Loadout", "Blacksmith", "Roadmap", "Skills", "Soul Match"):
+            for label in ("Set planner", "Attributes", "Gear check", "Loadout", "Blacksmith", "Roadmap", "Skills", "Soul Match", "Forge"):
                 self.page.get_by_role("button", name=label).click()
                 self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
                                 f"{width}px {label}")
