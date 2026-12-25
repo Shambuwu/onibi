@@ -7,9 +7,9 @@ import os
 from pathlib import Path
 import stat
 
-from inventory import (CaptureStamp, Coverage, InventoryError, Item, Kind,
+from inventory import (Attribute, CaptureStamp, Coverage, InventoryError, Item, Kind,
                        MAX_ITEMS, Observation, ObservationState, SCHEMA_VERSION,
-                       Slot, Snapshot, Source)
+                       Slot, Snapshot, Source, StatRequirement)
 
 MAX_INPUT_BYTES = 8 * 1024 * 1024  # Parser budget, not a game inventory limit.
 
@@ -48,16 +48,29 @@ def _effect_list(value):
     return tuple(value)
 
 
+def _requirements(value):
+    if type(value) is not list or len(value) > len(Attribute):
+        raise InventoryError("Invalid effect requirement array")
+    result = []
+    for req in value:
+        req = _object(req, ("attribute", "minimum"))
+        result.append(StatRequirement(_enum(Attribute, req["attribute"], "requirement attribute"),
+                                      req["minimum"]))
+    return tuple(result)
+
+
 def _item(value):
     field_names = {f.name for f in fields(Item)}
-    d = _object(value, field_names - {"locked"}, ("locked",))
-    converters = {"kind": lambda x: _enum(Kind, x, "item kind"), "effects": _effect_list}
+    optional = {"locked", "effect_requirements"}
+    d = _object(value, field_names - optional, optional)
+    converters = {"kind": lambda x: _enum(Kind, x, "item kind"), "effects": _effect_list,
+                  "effect_requirements": _requirements}
     observations = {
         name: _observation(d[name], converters.get(name, lambda x: x))
-        for name in field_names - {"instance_id", "locked"}
+              if name in d else Observation.missing()
+        for name in field_names - {"instance_id"}
     }
-    # Backward-compatible with schema v1 exports before lock observation existed.
-    observations["locked"] = _observation(d["locked"]) if "locked" in d else Observation.missing()
+    # Older v1 records normalize newly introduced observations to missing.
     return Item(instance_id=d["instance_id"], **observations)
 
 
@@ -100,7 +113,7 @@ def _constant(_):
     raise InventoryError("Non-finite JSON numbers are not supported")
 
 
-def parse_manual_bytes(data: bytes) -> Snapshot:
+def parse_json_bytes(data: bytes):
     if type(data) is not bytes or len(data) > MAX_INPUT_BYTES:
         raise InventoryError("Manual input exceeds byte budget or is not bytes")
     try:
@@ -110,10 +123,14 @@ def parse_manual_bytes(data: bytes) -> Snapshot:
         raise
     except (UnicodeError, ValueError, RecursionError):
         raise InventoryError("Invalid or overly nested UTF-8 JSON") from None
-    return parse_manual_object(value)
+    return value
 
 
-def read_manual_file(path: Path) -> Snapshot:
+def parse_manual_bytes(data: bytes) -> Snapshot:
+    return parse_manual_object(parse_json_bytes(data))
+
+
+def read_json_document(path: Path):
     # Called only by explicit CLI command. Do not enumerate, write or transmit.
     if not isinstance(path, Path):
         raise InventoryError("Explicit local input file required")
@@ -134,7 +151,11 @@ def read_manual_file(path: Path) -> Snapshot:
     except OSError:
         # Never include the user's filepath in diagnostics.
         raise InventoryError("Cannot read manual input file") from None
-    return parse_manual_bytes(data)
+    return parse_json_bytes(data)
+
+
+def read_manual_file(path: Path) -> Snapshot:
+    return parse_manual_object(read_json_document(path))
 
 
 def manual_template() -> Snapshot:

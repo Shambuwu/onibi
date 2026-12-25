@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
+from character_profile import CharacterProfile, item_effect_check
 from inventory import (InventoryError, Item, Kind, Observation, Slot, Snapshot,
                        synthetic_demo)
 
@@ -224,7 +225,12 @@ def analyze_gear(snapshot: Snapshot, candidate: Mapping[Slot, str | None] | None
                  tiers: tuple[tuple[Group, int], ...] = (),
                  total_milli: Observation[int] = Observation.missing(),
                  capacity_milli: Observation[int] = Observation.missing(),
-                 ultimate_active: Observation[bool] = Observation.missing()) -> dict:
+                 ultimate_active: Observation[bool] = Observation.missing(),
+                 profile: CharacterProfile | None = None) -> dict:
+    if profile is not None:
+        if not isinstance(profile, CharacterProfile):
+            raise InventoryError("Invalid character profile")
+        profile.assert_bound_to(snapshot)
     if candidate is None:
         candidate = {slot: obs.value for slot, obs in snapshot.equipped if obs.known}
     structural = check_configuration(snapshot, candidate)
@@ -236,6 +242,8 @@ def analyze_gear(snapshot: Snapshot, candidate: Mapping[Slot, str | None] | None
         "full_legality": "unknown",
         "recommendation": None,
         "set_counts": None, "reduction_bounds": None, "tiers": [], "agility": None,
+        "profile_status": "matched" if profile is not None else "missing",
+        "effect_requirements": None,
     }
     if structural.state != CheckState.COMPATIBLE:
         return result
@@ -245,6 +253,8 @@ def analyze_gear(snapshot: Snapshot, candidate: Mapping[Slot, str | None] | None
     result["reduction_bounds"] = list(reduction)
     result["tiers"] = [tier_estimate(counts, g, n, reduction) for g, n in tiers]
     result["agility"] = agility_estimate(total_milli, capacity_milli, ultimate_active)
+    if profile is not None:
+        result["effect_requirements"] = [item_effect_check(snapshot, item, profile) for item in structural.selected]
     return result
 
 

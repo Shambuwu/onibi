@@ -2,7 +2,7 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
-## v0.1.5 — structural gear checks and provisional rule estimates
+## v0.1.6 — character profile and declared gear-effect requirements
 
 This initial prototype does **not** decode Nioh 2's inventory. No live offsets have been verified. It provides exact executable discovery, minimal process access, fail-closed read bounds, and a synthetic cross-process verification. It never writes game memory, injects code, automates gameplay, dumps memory, or requests elevated privileges. No OCR. No game files or proprietary assets are included. v0.1.1 adds a standalone original Scampuss-inspired cat preview: idle, thinking, happy and alert. Start-menu **Onibi - Mascot preview** opens the local preview. It is not yet a live overlay.
 
@@ -15,10 +15,11 @@ py -3 onibi.py probe --fingerprint
 py -3 onibi.py inventory-demo
 py -3 onibi.py inventory-template
 py -3 onibi.py gear-demo
+py -3 onibi.py character-demo
 py -3 -m unittest -v
 ```
 
-Or download `Onibi-0.1.5-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
+Or download `Onibi-0.1.6-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
 
 ## Inventory contract (schema v1)
 
@@ -50,23 +51,39 @@ The blank template deliberately declares all 11 equipment slots missing and cove
   "assigned_grace_id": {"state": "missing", "value": null},
   "weight_milli": {"state": "missing", "value": null},
   "effects": {"state": "missing", "value": null},
-  "locked": {"state": "missing", "value": null}
+  "locked": {"state": "missing", "value": null},
+  "effect_requirements": {"state": "missing", "value": null}
 }
 ```
 
 Allowed item kinds: melee, ranged, head, torso, arms, legs, feet, accessory. In the corresponding slot write `{"state":"observed","value":"weapon-1"}` only if that specific item is equipped there. Known empty slots are observed null; unknown slots stay missing. A known lock state uses true/false, never guessed. Effect text is an array of observed strings, not parsed values. Set `coverage` to complete only if the owned-item list and each slot are known; remove the derived `ready_for_comparison` property when editing coverage, or keep it consistent. Do not copy game memory or personal identifiers.
 
-Import validates schema v1, duplicate keys, type/range constraints, provenance, item and slot identity, and bounded UTF-8 input (8 MiB maximum; not a game limit). Older v1 records without locked explicitly normalize to missing. Invalid data fails closed with no path in error output. A successful response is labeled manual-import, live_verified=false and read_bytes=0. It neither writes the input file nor contacts the game. There is not yet a manual input GUI or build recommendation from imported data; the next section describes structural checks.
+Import validates schema v1, duplicate keys, type/range constraints, provenance, item and slot identity, and bounded UTF-8 input (8 MiB maximum; not a game limit). Older v1 records without locked or effect_requirements explicitly normalize those observations to missing. Invalid data fails closed with no path in error output. A successful response is labeled manual-import, live_verified=false and read_bytes=0. It neither writes the input file nor contacts the game. There is not yet a manual input GUI or build recommendation from imported data; the next section describes structural checks.
 
 ## Gear structure and provisional rules
 
 `Onibi.exe gear-demo` or **Onibi - Gear demo** in the Start menu shows an explicitly fictional two-piece equipment example, a confirmed synthetic one-piece reduction, and an example weight/capacity estimate. No game memory is read. To check a local manually populated inventory, use `Onibi.exe gear-check .\manual.json`. This checks the current equipped configuration and counts known set memberships. It does not infer a reducer from unparsed text and does not infer total weight/capacity from item weights.
 
-The internal evaluator can compare a candidate across all eleven slots against a complete declared owned inventory. Reused instances, incompatible kinds, unowned references and missing slots fail; an unread kind or a partial snapshot withholds comparison. This is **slot compatibility, not full legality**: attributes, unlocks, actual set tables, active effect scopes and damage are not yet modeled.
+The internal evaluator can compare a candidate across all eleven slots against a complete declared owned inventory. Reused instances, incompatible kinds, unowned references and missing slots fail; an unread kind or a partial snapshot withholds comparison. This is **slot compatibility, not full legality**: unlock conditions, actual set tables, active effect scopes and damage are not yet modeled. Explicit item-effect attribute minima can be compared separately.
 
 Named-set and grace memberships are distinct groups. Both must be observed before an item contributes; contradictory double membership contributes no confirmed piece. Uncertain memberships give lower/upper bounds, not assumed zero. When an equipped instance explicitly confirms a valid requirements-reducing effect, the estimate applies at most one reduction; multiple confirmations never stack and zero physical pieces never activates a set. No actual tier catalog is shipped. The [community Build Bible](https://www.reddit.com/r/Nioh/comments/knaqwq/) is the evidence reference, pending verification against the actual game build.
 
 The agility estimator uses supplied total weight and capacity (integer thousandths of the same weight unit) and never silently guesses a total. It compares exact integer ratios at 20/30/70/100%; at or below 20% an unknown active Ultimate Stamina effect leaves A versus AA unknown. Display-rounded numbers may change the result near a boundary. This is a provisional estimate based on [community measurement](https://www.reddit.com/r/Nioh/comments/q7aews/) and [Ultimate Stats tests](https://www.youtube.com/watch?v=D5F6DxG4zNg), not proven on your installed game build. There is deliberately no invented DPS, item score or recommendation.
+
+## Character profile and declared effect minima
+
+`Onibi.exe character-demo` or **Onibi - Character demo** in the Start menu shows a fictional item with two explicit stat requirements, one met and one four points below. It is not a real item or a live character.
+
+For optional manual input, generate a blank profile from the matching inventory document, then populate only actually observed attribute values:
+
+```powershell
+& .\Onibi.exe character-template .\manual.json | Set-Content -Encoding utf8 .\character.json
+& .\Onibi.exe gear-check .\manual.json --profile .\character.json
+```
+
+All eight attributes (Constitution, Heart, Courage, Stamina, Strength, Skill, Dexterity, Magic) are explicit typed observations; missing and inconsistent values remain unknown. No game-specific caps, scaling or point-budget formulas are assumed. The profile must match the inventory source, session, character, revision and disk fingerprint exactly, including missing fingerprint. Stale or different-identity profiles are rejected rather than silently mixed. Manual input remains unverified even if stamps match; updating the character or gear requires collecting a new matching pair.
+
+An item's `effect_requirements` observation may contain an array of explicit declared minima, e.g. `{"state":"observed","value":[{"attribute":"constitution","minimum":10},{"attribute":"skill","minimum":12}]}` (fictional values). Use observed empty only when you have confirmed no requirements; otherwise missing. The comparison reports met, below-minimum (with known points short), or unknown. A known below-minimum can deactivate item effects, but the model does **not** assert an equip prohibition or actual effect activation. No requirement is inferred from rarity, name or tooltip text. The [community stat research](https://www.reddit.com/r/Nioh/comments/ljisrq/core_stat_scaling_and_caps_for_nioh_2/) informs the model; these manual comparisons are not verified on the live game build. No score/recommendation is emitted.
 
 ## Roadmap / validation gates
 
@@ -86,4 +103,4 @@ The agility estimator uses supplied total weight and capacity (integer thousandt
 
 ## Testing status
 
-v0.1.0 passed Linux and Windows CI, including installed-app fixture checks; the user independently confirmed both the native synthetic fixture and read-only access to the actual Nioh 2 process on their Windows PC. v0.1.1 adds automated mascot controller and Chromium visual tests. v0.1.2 adds a packaged synthetic executable-identity regression. v0.1.3 tests the normalized synthetic snapshot via the actual packaged/installed CLI; live game inventory remains unverified.
+v0.1.0 passed Linux and Windows CI, including installed-app fixture checks; the user independently confirmed both the native synthetic fixture and read-only access to the actual Nioh 2 process on their Windows PC. v0.1.1 adds automated mascot controller and Chromium visual tests. v0.1.2 adds a packaged synthetic executable-identity regression. v0.1.3 tests the normalized synthetic snapshot via the actual packaged/installed CLI. v0.1.4–0.1.6 exercise explicit manual import, gear checks and character profile checks via packaged and installed entrypoints; live game inventory remains unverified.

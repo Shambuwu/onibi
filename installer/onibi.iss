@@ -1,7 +1,7 @@
 [Setup]
 AppId={{78F12A51-AC22-4E29-A668-C6D9876A2B10}
 AppName=Onibi
-AppVersion=0.1.5
+AppVersion=0.1.6
 AppPublisher=Onibi
 DefaultDirName={localappdata}\Programs\Onibi
 DefaultGroupName=Onibi
@@ -10,7 +10,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\release
-OutputBaseFilename=Onibi-0.1.5-Setup
+OutputBaseFilename=Onibi-0.1.6-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -29,3 +29,4 @@ Name: "{group}\Onibi - Mascot preview"; Filename: "{app}\mascot\demo.html"; Work
 Name: "{group}\Onibi - Identify game build"; Filename: "{cmd}"; Parameters: "/K """"{app}\Onibi.exe"" probe --fingerprint"""; WorkingDir: "{app}"
 Name: "{group}\Onibi - Inventory demo"; Filename: "{cmd}"; Parameters: "/K """"{app}\Onibi.exe"" inventory-demo"""; WorkingDir: "{app}"
 Name: "{group}\Onibi - Gear demo"; Filename: "{cmd}"; Parameters: "/K """"{app}\Onibi.exe"" gear-demo"""; WorkingDir: "{app}"
+Name: "{group}\Onibi - Character demo"; Filename: "{cmd}"; Parameters: "/K """"{app}\Onibi.exe"" character-demo"""; WorkingDir: "{app}"
