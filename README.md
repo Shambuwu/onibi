@@ -2,7 +2,11 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
-## v0.1.31 — prioritized local build companion
+## v0.1.32 — public portable preview releases
+
+After all Onibi checks succeed on main, GitHub Actions publishes a versioned Windows x64 portable preview (ZIP plus SHA-256 manifest) on [Releases](https://github.com/Shambuwu/onibi/releases). No Python installation or Setup.exe is required if the compatible Microsoft Visual C++ x64 runtime is already installed. Extract the entire archive into a fresh folder; close the old application before switching versions. The release includes the runtime license notices, excludes Microsoft system/runtime DLLs, and is unsigned. If the required system runtime is missing, obtain it separately from [Microsoft](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist). No game files, personal captures or proprietary assets are included. The build remains a prototype with unverified live inventory.
+
+### Prioritized local build companion
 
 The local capture window now presents the ordered build brief after its inventory overview: declared capacity excesses and stat minima first, missing evidence next, stage guidance last. Optional `--loadout` and `--progress` inputs must belong to the same capture revision as inventory and profile. Explicit reload rejects changed same-revision auxiliary inputs and clears old advice. The separate demo and offline locale-header measurement remain unchanged.
 
@@ -22,7 +26,7 @@ py -3 onibi.py planner-demo
 py -3 -m unittest -v
 ```
 
-Or download `Onibi-0.1.31-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
+Or download `Onibi-0.1.32-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
 
 ## Inventory contract (schema v1)
 
