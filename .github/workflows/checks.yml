@@ -58,8 +58,20 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $skill.status -ne 'synthetic-skill-demo' -or $skill.skills.route.status -ne 'declared-route-found' -or $skill.skills.route.steps.Count -ne 2 -or $skill.skills.route.spent.'example-weapon' -ne 3 -or $skill.skills.commands[1].status -ne 'assigned-unlearned' -or $skill.live_verified -ne $false -or $skill.read_bytes -ne 0) { throw 'Skill demo invalid' }
           $soul = & .\dist\Onibi\Onibi.exe soul-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $soul.status -ne 'synthetic-soul-demo' -or $soul.soul.status -ne 'declared-preview' -or $soul.soul.affordability -ne 'insufficient' -or $soul.soul.costs[0].deficit -ne 300 -or $soul.soul.effects.removed[0] -ne 'Example useful effect' -or $soul.soul.preservation -ne 'review-changes' -or $soul.soul.inheritance.status -ne 'declared-result-matches' -or $soul.soul.inheritance.expected_removed[0] -ne 'Example useful effect' -or $null -ne $soul.soul.recommendation -or $soul.live_verified -ne $false -or $soul.read_bytes -ne 0) { throw 'Soul Match demo invalid' }
+          $forge = & .\dist\Onibi\Onibi.exe forge-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $forge.status -ne 'synthetic-forge-demo' -or $forge.forge.single_attempt.status -ne 'affordable' -or $forge.forge.batch.status -ne 'insufficient' -or $forge.forge.batch.rows[0].minimum_deficit -ne 200 -or $null -ne $forge.forge.roll_probability -or $null -ne $forge.forge.recommendation -or $forge.live_verified -ne $false -or $forge.read_bytes -ne 0) { throw 'Forge demo invalid' }
           & .\dist\Onibi\Onibi.exe inventory-template | Set-Content -Encoding utf8 $manualPath
           if ($LASTEXITCODE -ne 0) { throw 'Manual template failed' }
+          $forgePath = Join-Path $env:RUNNER_TEMP 'onibi-forge-fixture.json'
+          & .\dist\Onibi\Onibi.exe forge-template $manualPath --recipe example --variant selected | Set-Content -Encoding utf8 $forgePath
+          if ($LASTEXITCODE -ne 0) { throw 'Forge template failed' }
+          $manualForge = & .\dist\Onibi\Onibi.exe forge-check $manualPath --forge $forgePath | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $manualForge.status -ne 'manual-forge-check' -or $manualForge.forge.reason -ne 'inventory_not_complete' -or $manualForge.live_verified -ne $false) { throw 'Manual Forge check invalid' }
+          $staleForge = Get-Content -Raw $forgePath | ConvertFrom-Json
+          $staleForge.revision = 999
+          $staleForge | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $forgePath
+          & .\dist\Onibi\Onibi.exe forge-check $manualPath --forge $forgePath
+          if ($LASTEXITCODE -ne 2) { throw 'Stale Forge data accepted' }
           $soulPath = Join-Path $env:RUNNER_TEMP 'onibi-soul-fixture.json'
           & .\dist\Onibi\Onibi.exe soul-template $manualPath --base base --material donor | Set-Content -Encoding utf8 $soulPath
           if ($LASTEXITCODE -ne 0) { throw 'Soul Match template failed' }
@@ -141,7 +153,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.15-win64
+          name: Onibi-0.1.16-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -161,7 +173,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.15-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.16-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'dashboard.html'))) { throw 'Companion dashboard missing' }
@@ -191,8 +203,20 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $skill.status -ne 'synthetic-skill-demo' -or $skill.skills.route.status -ne 'declared-route-found' -or $skill.skills.route.steps.Count -ne 2 -or $skill.skills.route.spent.'example-weapon' -ne 3 -or $skill.skills.commands[1].status -ne 'assigned-unlearned' -or $skill.live_verified -ne $false -or $skill.read_bytes -ne 0) { throw 'Skill demo invalid' }
           $soul = & (Join-Path $target 'Onibi.exe') soul-demo | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $soul.status -ne 'synthetic-soul-demo' -or $soul.soul.status -ne 'declared-preview' -or $soul.soul.affordability -ne 'insufficient' -or $soul.soul.costs[0].deficit -ne 300 -or $soul.soul.effects.removed[0] -ne 'Example useful effect' -or $soul.soul.preservation -ne 'review-changes' -or $soul.soul.inheritance.status -ne 'declared-result-matches' -or $soul.soul.inheritance.expected_removed[0] -ne 'Example useful effect' -or $null -ne $soul.soul.recommendation -or $soul.live_verified -ne $false -or $soul.read_bytes -ne 0) { throw 'Soul Match demo invalid' }
+          $forge = & (Join-Path $target 'Onibi.exe') forge-demo | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $forge.status -ne 'synthetic-forge-demo' -or $forge.forge.single_attempt.status -ne 'affordable' -or $forge.forge.batch.status -ne 'insufficient' -or $forge.forge.batch.rows[0].minimum_deficit -ne 200 -or $null -ne $forge.forge.roll_probability -or $null -ne $forge.forge.recommendation -or $forge.live_verified -ne $false -or $forge.read_bytes -ne 0) { throw 'Forge demo invalid' }
           & (Join-Path $target 'Onibi.exe') inventory-template | Set-Content -Encoding utf8 $manualPath
           if ($LASTEXITCODE -ne 0) { throw 'Manual template failed' }
+          $forgePath = Join-Path $env:RUNNER_TEMP 'onibi-forge-fixture.json'
+          & (Join-Path $target 'Onibi.exe') forge-template $manualPath --recipe example --variant selected | Set-Content -Encoding utf8 $forgePath
+          if ($LASTEXITCODE -ne 0) { throw 'Forge template failed' }
+          $manualForge = & (Join-Path $target 'Onibi.exe') forge-check $manualPath --forge $forgePath | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $manualForge.status -ne 'manual-forge-check' -or $manualForge.forge.reason -ne 'inventory_not_complete' -or $manualForge.live_verified -ne $false) { throw 'Manual Forge check invalid' }
+          $staleForge = Get-Content -Raw $forgePath | ConvertFrom-Json
+          $staleForge.revision = 999
+          $staleForge | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $forgePath
+          & (Join-Path $target 'Onibi.exe') forge-check $manualPath --forge $forgePath
+          if ($LASTEXITCODE -ne 2) { throw 'Stale Forge data accepted' }
           $soulPath = Join-Path $env:RUNNER_TEMP 'onibi-soul-fixture.json'
           & (Join-Path $target 'Onibi.exe') soul-template $manualPath --base base --material donor | Set-Content -Encoding utf8 $soulPath
           if ($LASTEXITCODE -ne 0) { throw 'Soul Match template failed' }
@@ -270,8 +294,8 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.15-Setup
-          path: release/Onibi-0.1.15-Setup.exe
+          name: Onibi-0.1.16-Setup
+          path: release/Onibi-0.1.16-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04
