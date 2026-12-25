@@ -27,6 +27,8 @@ class DashboardTests(unittest.TestCase):
         self.assertIn('id="soul-level">12 → 15',html)
         self.assertIn("short 300",html)
         self.assertIn("Removed text",html)
+        self.assertIn("Declared result matches",html)
+        self.assertIn("Declared marker: white",html)
         self.assertIn("0 bytes", html)
         self.assertIn("connect-src 'none'", html)
         self.assertIn("Eight independent fictional examples", html)
