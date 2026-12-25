@@ -1,4 +1,4 @@
-"""Onibi 0.1.0: Windows read-only acquisition preflight, not a game decoder."""
+"""Onibi 0.1.1: Windows read-only acquisition preflight, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import PureWindowsPath
 from typing import Iterator
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 PROCESS_VM_READ = 0x0010

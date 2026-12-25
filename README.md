@@ -2,9 +2,9 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
-## v0.1.0 — acquisition preflight
+## v0.1.1 — acquisition preflight and animated mascot preview
 
-This initial prototype does **not** decode Nioh 2's inventory. No live offsets have been verified. It provides exact executable discovery, minimal process access, fail-closed read bounds, and a synthetic cross-process verification. It never writes game memory, injects code, automates gameplay, dumps memory, or requests elevated privileges. No OCR. No game files or proprietary assets are included.
+This initial prototype does **not** decode Nioh 2's inventory. No live offsets have been verified. It provides exact executable discovery, minimal process access, fail-closed read bounds, and a synthetic cross-process verification. It never writes game memory, injects code, automates gameplay, dumps memory, or requests elevated privileges. No OCR. No game files or proprietary assets are included. v0.1.1 adds a standalone original Scampuss-inspired cat preview: idle, thinking, happy and alert. Start-menu **Onibi - Mascot preview** opens the local preview. It is not yet a live overlay.
 
 On 64-bit Windows with Python 3.12+:
 
@@ -14,7 +14,7 @@ py -3 onibi.py probe
 py -3 -m unittest -v
 ```
 
-Or download `Onibi-0.1.0-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
+Or download `Onibi-0.1.1-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
 
 ## Roadmap / validation gates
 
@@ -34,4 +34,4 @@ Or download `Onibi-0.1.0-Setup.exe` from a successful GitHub Actions run. The un
 
 ## Testing status
 
-Eight test cases: seven pass on Linux, one native Windows fixture test is skipped. No actual Nioh 2 process is accessible in the Linux development environment; native Windows and live inventory validation remain open.
+v0.1.0 passed Linux and Windows CI, including installed-app fixture checks; the user independently confirmed the native synthetic fixture on their Windows PC. v0.1.1 adds automated mascot controller and Chromium visual tests. Live game inventory remains unverified.
