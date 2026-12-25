@@ -1,4 +1,4 @@
-"""Onibi 0.1.25: offline build-advisor scaffold, not a game decoder."""
+"""Onibi 0.1.26: offline build-advisor scaffold, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -30,7 +30,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.25"
+VERSION = "0.1.26"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -508,7 +508,7 @@ def full_self_test(backend):
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "reference-self-test", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "reference-self-test", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
     p.add_argument("--record-a", help="First catalogue hex|level|familiarity hypothesis")
     p.add_argument("--record-b", help="Second catalogue hex|level|familiarity hypothesis")
@@ -683,8 +683,8 @@ def main(argv=None) -> int:
             return 2
     if args.fingerprint and args.command != "probe":
         p.error("--fingerprint requires probe")
-    if args.profile is not None and args.command not in ("gear-check", "gear-plan", "gear-plan-multi", "remodel-check"):
-        p.error("--profile requires gear-check, gear-plan, gear-plan-multi or remodel-check")
+    if args.profile is not None and args.command not in ("gear-check", "gear-plan", "gear-plan-multi", "remodel-check", "companion-capture"):
+        p.error("--profile requires gear-check, gear-plan, gear-plan-multi, remodel-check or companion-capture")
     if (args.command == "core-plan-check") != (args.cores is not None):
         p.error("--cores is required for core-plan-check only")
     if (args.command == "loadout-check") != (args.loadout is not None):
@@ -731,12 +731,19 @@ def main(argv=None) -> int:
             p.error("gear-plan requires --set-kind, --set-id and --pieces")
     elif any(value is not None for value in target_args):
         p.error("Set goal options require gear-plan")
-    if (args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "gear-plan-multi", "core-plan-check", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-plan-check", "soul-batch-check", "soul-template", "soul-check", "forge-template", "forge-check", "remodel-template", "remodel-check")) != (args.input_file is not None):
+    if (args.command in ("inventory-import", "gear-check", "character-template", "gear-plan", "gear-plan-multi", "core-plan-check", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-plan-check", "soul-batch-check", "soul-template", "soul-check", "forge-template", "forge-check", "remodel-template", "remodel-check", "companion-capture")) != (args.input_file is not None):
         p.error("Manual input commands require one local inventory file; other commands accept none")
-    if args.command in ("companion-preview", "companion-self-test"):
-        from companion_window import launch_companion, CompanionError
+    if args.command in ("companion-preview", "companion-self-test", "companion-capture","companion-capture-self-test"):
+        from companion_window import launch_companion, CompanionError, self_test_capture
+        from companion_data import CaptureModel
         try:
-            result = launch_companion(self_test=args.command == "companion-self-test")
+            if args.command=="companion-capture-self-test":
+                result=self_test_capture()
+            elif args.command=="companion-capture":
+                model=CaptureModel(Path(args.input_file),Path(args.profile) if args.profile else None)
+                result=launch_companion(model=model)
+            else:
+                result = launch_companion(self_test=args.command == "companion-self-test")
             print(json.dumps({"version": VERSION, **result}))
             return 0
         except CompanionError as exc:

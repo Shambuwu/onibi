@@ -1,24 +1,11 @@
 """User-launched local companion preview. Never attaches to any game."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from enum import Enum
 from gear_planner import planner_demo
 from loadout_budget import loadout_demo
 from progression import progression_demo
 from companion_frames import FRAMES
-
-class Pose(str, Enum):
-    IDLE = "idle"
-    HAPPY = "happy"
-    THINKING = "thinking"
-    ALERT = "alert"
-
-@dataclass(frozen=True)
-class Card:
-    title: str
-    detail: str
-    pose: Pose
+from companion_data import Card, Pose, CaptureModel
 
 def example_cards() -> tuple[Card, ...]:
     plan = planner_demo()
@@ -34,6 +21,8 @@ def example_cards() -> tuple[Card, ...]:
     )
 
 class PreviewModel:
+    banner="ONIBI  /  DEMO - NOT LIVE"
+    next_label="Next example"
     def __init__(self):
         self.cards = example_cards()
         self.index = 0
@@ -49,7 +38,7 @@ class PreviewModel:
 class CompanionError(RuntimeError):
     pass
 
-def launch_companion(*, self_test=False) -> dict:
+def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
     try:
         import tkinter as tk
     except ImportError as exc:
@@ -58,7 +47,8 @@ def launch_companion(*, self_test=False) -> dict:
         root = tk.Tk()
     except tk.TclError as exc:
         raise CompanionError("Native desktop window is unavailable") from exc
-    model = PreviewModel()
+    model = PreviewModel() if model is None else model
+    capture_mode=isinstance(model,CaptureModel)
     timer = None
     frame = 0
     closed = False
@@ -75,20 +65,20 @@ def launch_companion(*, self_test=False) -> dict:
                   for pose, frames in FRAMES.items()}
         panel = tk.Frame(root, bg="#171519", padx=12, pady=10)
         panel.pack(fill="both", expand=True)
-        tk.Label(panel, text="ONIBI  /  DEMO - NOT LIVE", bg="#171519",
+        tk.Label(panel, text=model.banner, bg="#171519",
                  fg="#e1bb79", font=("Segoe UI", 10, "bold")).pack(anchor="w")
         body = tk.Frame(panel, bg="#171519")
         body.pack(fill="x", pady=6)
         art = tk.Label(body, bg="#171519", image=images["idle"][0], borderwidth=0)
         art.pack(side="left")
-        content = tk.Frame(body, bg="#171519", width=220, height=124)
+        content = tk.Frame(body, bg="#171519", width=248 if capture_mode else 220, height=148 if capture_mode else 124)
         content.pack(side="left", padx=(8, 0))
         content.pack_propagate(False)
         title = tk.Label(content, bg="#171519", fg="#f4e3c5", font=("Segoe UI", 13, "bold"),
-                         wraplength=216, justify="left")
+                         wraplength=240 if capture_mode else 216, justify="left")
         title.pack(anchor="w")
         detail = tk.Label(content, bg="#171519", fg="#c8c0bb", font=("Segoe UI", 10),
-                          wraplength=216, justify="left")
+                          wraplength=240 if capture_mode else 216, justify="left")
         detail.pack(anchor="w", pady=5)
 
         def stop_timer():
@@ -124,6 +114,10 @@ def launch_companion(*, self_test=False) -> dict:
             model.advance()
             refresh()
 
+        def reload_capture():
+            model.reload()
+            refresh()
+
         def apply_pin():
             root.attributes("-topmost", pin.get())
 
@@ -144,9 +138,13 @@ def launch_companion(*, self_test=False) -> dict:
 
         controls = tk.Frame(panel, bg="#171519")
         controls.pack(fill="x")
-        next_button = tk.Button(controls, text="Next example", command=next_example,
+        next_button = tk.Button(controls, text=model.next_label, command=next_example,
                                 bg="#765640", fg="#fff1df", relief="flat", padx=8)
         next_button.pack(side="left")
+        reload_button=None
+        if capture_mode:
+            reload_button=tk.Button(controls,text="Reload file",command=reload_capture,bg="#765640",fg="#fff1df",relief="flat",padx=6)
+            reload_button.pack(side="left",padx=(4,0))
         pin_button = tk.Checkbutton(controls, text="Keep above", command=apply_pin, variable=pin,
                                    bg="#171519", fg="#e1bb79", selectcolor="#302b31", activebackground="#171519",
                                    activeforeground="#fff1df")
@@ -169,8 +167,19 @@ def launch_companion(*, self_test=False) -> dict:
                     if title.cget("text") != model.cards[0].title:
                         raise CompanionError("Initial card not displayed")
                     next_button.invoke()
-                    if model.card.pose is not Pose.HAPPY or title.cget("text") != model.card.title:
-                        raise CompanionError("Example navigation failed")
+                    if (not capture_mode and model.card.pose is not Pose.HAPPY) or title.cget("text") != model.card.title:
+                        raise CompanionError("Card navigation failed")
+                    if capture_mode:
+                        if test_reload is None or reload_button is None:
+                            raise CompanionError("Capture test fixture unavailable")
+                        test_reload(False)
+                        reload_button.invoke()
+                        if title.cget("text")!="Capture withheld" or model.card.pose is not Pose.ALERT or len(model.cards)!=1:
+                            raise CompanionError("Invalid input did not clear advice")
+                        test_reload(True)
+                        reload_button.invoke()
+                        if title.cget("text")!="Local inventory" or "Revision 2" not in detail.cget("text"):
+                            raise CompanionError("Valid newer capture did not restore cards")
                     motion_button.invoke()
                     if motion.get() or timer is not None:
                         raise CompanionError("Animation did not stop")
@@ -182,7 +191,7 @@ def launch_companion(*, self_test=False) -> dict:
                     root.update_idletasks()
                     if pin.get() or bool(root.attributes("-topmost")):
                         raise CompanionError("Pin opt-out failed")
-                    result.update(status="pass", fixture="synthetic-native-window", poses=len(images),
+                    result.update(status="pass", fixture="manual-capture-native-window" if capture_mode else "synthetic-native-window", poses=len(images),
                                   live_verified=False, read_bytes=0)
                 except Exception as exc:
                     failed.append(exc)
@@ -202,5 +211,26 @@ def launch_companion(*, self_test=False) -> dict:
         raise CompanionError("Native companion self-test failed: " + type(failed[0]).__name__) from failed[0]
     if self_test and not result:
         raise CompanionError("Native companion self-test exited early")
-    return result or {"status": "closed", "fixture": "synthetic-native-window",
+    return result or {"status": "closed", "fixture": "manual-capture-native-window" if capture_mode else "synthetic-native-window",
                       "live_verified": False, "read_bytes": 0}
+
+
+def self_test_capture():
+    """Create only ephemeral synthetic manual schema and exercise real GUI reload."""
+    import json
+    from tempfile import TemporaryDirectory
+    from pathlib import Path
+    from dataclasses import replace
+    from inventory import synthetic_demo, Source
+    with TemporaryDirectory() as folder:
+        path=Path(folder)/"capture.json"
+        snap=synthetic_demo()
+        stamp=replace(snap.before,source=Source.MANUAL)
+        def write_revision(n):
+            new=replace(stamp,revision=n)
+            path.write_text(json.dumps(replace(snap,before=new,after=new).to_dict()),encoding="utf-8")
+        write_revision(1)
+        def mutate(valid):
+            if valid: write_revision(2)
+            else: path.write_text("invalid",encoding="utf-8")
+        return launch_companion(self_test=True,model=CaptureModel(path),test_reload=mutate)
