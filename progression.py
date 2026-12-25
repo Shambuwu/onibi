@@ -58,7 +58,8 @@ GUIDES = {
     Stage.NIOH: StageGuide("Dream of the Nioh", "Prepare a consistent loadout for Underworld progression.", (
         "Complete a usable set/grace combination rather than chasing multiple incomplete capstones.",
         "Separate enhanced named-set effects from ordinary versions; confirm the actual displayed tiers.",
-        "Verify Underworld access before targeting floor-specific rewards.")),
+        "Check Underworld entry directly: official v1.20 opens it with Dream of the Nioh, not after clearing that Dream.",
+        "The v1.22 Eye of the Beholder reward is an optional 108 Lapis Lazuli detour, not an Underworld entrance gate.")),
     Stage.UNDERWORLD: StageGuide("Underworld", "Clear floors consistently and prepare for the Depths.", (
         "Use available exploration/Jizo assistance when survival is the bottleneck.",
         "Improve useful base pieces and target a specific missing set component, not an assumed drop guarantee.",
@@ -132,7 +133,7 @@ class Progression:
         result={"source":self.stamp.source.value,"inventory_coverage":snapshot.coverage.value,
                 "status":"unknown-stage","current":self.current.to_dict(),"goal":None,"priorities":[],
                 "next_stage":None,"next_access":"unknown","next_action":"Confirm current stage from the game menu.",
-                "floor_checkpoint":None,"sources":SOURCES.copy(),
+                "floor_checkpoint":None,"access_note":None,"sources":SOURCES.copy(),
                 "roadmap":[{"stage":s.value,"title":GUIDES[s].title,"goal":GUIDES[s].goal,
                             "access":access[s].to_dict(),"completed":completed[s].to_dict()} for s in Stage]}
         if not self.current.known:
@@ -159,6 +160,8 @@ class Progression:
         else:
             result["next_access"]="not-applicable"
             result["next_action"]="Verify your cleared-floor record before setting a Depths goal."
+        if stage in (Stage.WISE,Stage.NIOH):
+            result["access_note"]="Official v1.20: Dream of the Nioh and Underworld unlock together after Wise progression with all three DLCs (or season pass). Verify actual access; a Nioh clear is not required for Underworld entry. Official v1.22 introduced the optional Eye of the Beholder reward of 108 Lapis Lazuli."
         if stage in (Stage.UNDERWORLD,Stage.DEPTHS):
             obs=self.underworld_cleared if stage==Stage.UNDERWORLD else self.depths_cleared
             cap=108 if stage==Stage.UNDERWORLD else 30
