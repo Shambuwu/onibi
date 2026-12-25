@@ -2,7 +2,7 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
-## v0.1.6 — character profile and declared gear-effect requirements
+## v0.1.7 — bounded owned-inventory set-goal planner
 
 This initial prototype does **not** decode Nioh 2's inventory. No live offsets have been verified. It provides exact executable discovery, minimal process access, fail-closed read bounds, and a synthetic cross-process verification. It never writes game memory, injects code, automates gameplay, dumps memory, or requests elevated privileges. No OCR. No game files or proprietary assets are included. v0.1.1 adds a standalone original Scampuss-inspired cat preview: idle, thinking, happy and alert. Start-menu **Onibi - Mascot preview** opens the local preview. It is not yet a live overlay.
 
@@ -16,10 +16,11 @@ py -3 onibi.py inventory-demo
 py -3 onibi.py inventory-template
 py -3 onibi.py gear-demo
 py -3 onibi.py character-demo
+py -3 onibi.py planner-demo
 py -3 -m unittest -v
 ```
 
-Or download `Onibi-0.1.6-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
+Or download `Onibi-0.1.7-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. Use **Onibi - Identify game build** in the Start menu (with Nioh 2 open), or run `Onibi.exe probe --fingerprint`. It hashes the executable on disk in bounded chunks (maximum 512 MiB) and outputs only SHA-256 and size, not executable contents, installation path, or process memory. This identifies the installed file, not a verified live layout. Unknown layouts remain unsupported. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
 
 ## Inventory contract (schema v1)
 
@@ -104,3 +105,7 @@ An item's `effect_requirements` observation may contain an array of explicit dec
 ## Testing status
 
 v0.1.0 passed Linux and Windows CI, including installed-app fixture checks; the user independently confirmed both the native synthetic fixture and read-only access to the actual Nioh 2 process on their Windows PC. v0.1.1 adds automated mascot controller and Chromium visual tests. v0.1.2 adds a packaged synthetic executable-identity regression. v0.1.3 tests the normalized synthetic snapshot via the actual packaged/installed CLI. v0.1.4–0.1.6 exercise explicit manual import, gear checks and character profile checks via packaged and installed entrypoints; live game inventory remains unverified.
+
+### Set-goal planner (structural preview)
+
+`Onibi.exe planner-demo` or **Onibi - Set planner demo** shows a fictional one-swap plan for a requested three-piece tier. For a manually supplied complete inventory, run `Onibi.exe gear-plan manual.json --set-kind named-set --set-id example-set --pieces 3` (or `--set-kind grace`), optionally with `--profile character.json`. The ID is the exact ID declared in your local snapshot, not an online item catalog. This preserves current occupied/empty slots, uses distinct owned known-kind instances, maximizes explicitly confirmed progress toward the requested tier and then minimizes changed slots. Unknown memberships and reductions cannot increase confirmed progress. Only explicit per-instance reduction observations in the core API are considered; the CLI does not infer a reducer. The 50,000 candidate-check budget includes reuse checks; a budget-limited result is the best tested candidate, not an optimum. Search completion means only the known-kind structural objective; unknown kinds and memberships are reported separately. It is not proof of full equip legality, active effects, damage or live inventory support.
