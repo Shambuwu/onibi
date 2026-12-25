@@ -9,6 +9,7 @@ from character_profile import read_profile_file
 from loadout_budget import read_loadout_file
 from progression import read_progress_file
 from build_brief import build_brief
+from gear_compare import compare_swap
 from dataclasses import dataclass
 from enum import Enum
 
@@ -45,7 +46,46 @@ def review_cards(brief):
         cards.append(Card(f"{i}. {label}",clean(detail,160),Pose.ALERT if kind=="review" else Pose.THINKING))
     return cards
 
-def capture_cards(snapshot,profile=None,budget=None,progress=None):
+def comparison_cards(result):
+    if result["status"]=="withheld":
+        return [Card("Swap review withheld","Candidate or target no longer valid in this capture; no comparison shown.",Pose.ALERT)]
+    if result["status"]=="unchanged":
+        return [Card("Swap review","The selected item is already equipped in that slot.",Pose.THINKING)]
+    def name(item):
+        if item is None:return "Empty"
+        return clean(item["name"]["value"],43) if item["name"]["state"]=="observed" else "Unknown item"
+    cards=[Card("Hypothetical swap",f"{name(result['current'])} → {name(result['candidate'])}. Not a verified upgrade.",Pose.THINKING)]
+    for row in result["priorities"]:
+        cards.append(Card("Swap · "+{"review":"Review","verify":"Verify","observe":"Observation"}[row["kind"]],
+                          clean(row["text"],156),Pose.ALERT if row["kind"]=="review" else Pose.THINKING))
+    labels={"level":"Level","plus_value":"+value","familiarity":"Familiarity","weight_milli":"Item weight"}
+    rows={}
+    def milli(v):
+        sign="-" if v<0 else ""
+        v=abs(v);return sign+f"{v//1000}.{v%1000:03d}".rstrip("0").rstrip(".")
+    for row in result["numeric_changes"]:
+        old=row["before"];new=row["after"];field=row["field"]
+        def shown(obs):
+            if obs is None or obs["state"]!="observed":return "?"
+            return milli(obs["value"]) if field=="weight_milli" else str(obs["value"])
+        delta=row["delta"]
+        if delta is None:change=" (unknown)"
+        elif field=="weight_milli":change=" ("+("+" if delta>0 else "")+milli(delta)+")"
+        else:change=f" ({delta:+d})"
+        rows[field]=labels[field]+": "+shown(old)+" → "+shown(new)+change
+    cards.append(Card("Swap · Item progression",clean(rows["level"]+"; "+rows["plus_value"],150),Pose.THINKING))
+    cards.append(Card("Swap · Weight & familiarity",clean(rows["weight_milli"]+"; "+rows["familiarity"],150),Pose.THINKING))
+    effects=result["effects"]
+    if effects and effects["status"]=="observed-text-diff":
+        for key in ("removed","added"):
+            rows=effects[key]
+            if rows:
+                lines="; ".join(clean(x,48) for x in rows[:2])
+                suffix=f"; +{len(rows)-2} more in full comparison" if len(rows)>2 else ""
+                cards.append(Card("Swap · "+key.title()+" effects",clean(lines+suffix,150),Pose.ALERT if key=="removed" else Pose.THINKING))
+    return cards
+
+def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=None):
     if snapshot.before.source!=Source.MANUAL:
         raise InventoryError("Only explicit manual capture input is supported")
     brief=build_brief(snapshot,profile,budget,progress)
@@ -57,6 +97,8 @@ def capture_cards(snapshot,profile=None,budget=None,progress=None):
     by_id={i.instance_id:i for i in snapshot.items}
     equipped=[(slot,by_id[o.value]) for slot,o in snapshot.equipped if o.value is not None]
     cards=[Card("Local inventory",f"{len(snapshot.items)} owned items · {len(equipped)} equipped. Revision {clean(str(snapshot.before.revision),20)}. Not live.",Pose.IDLE)]
+    if comparison is not None:
+        cards.extend(comparison_cards(compare_swap(snapshot,*comparison,profile=profile)))
     cards.extend(review_cards(brief))
     counts=checked["set_counts"]
     for row in counts["known"]:
@@ -97,11 +139,12 @@ class CaptureModel:
     """
     banner="ONIBI  /  LOCAL CAPTURE - NOT LIVE"
     next_label="Next card"
-    def __init__(self,path:Path,profile_path:Path|None=None,loadout_path:Path|None=None,progress_path:Path|None=None):
+    def __init__(self,path:Path,profile_path:Path|None=None,loadout_path:Path|None=None,progress_path:Path|None=None,comparison=None):
         self.path=path
         self.profile_path=profile_path
         self.loadout_path=loadout_path
         self.progress_path=progress_path
+        self.comparison=comparison
         self._accepted=None
         self.cards=()
         self.index=0
@@ -132,7 +175,7 @@ class CaptureModel:
                     raise InventoryError("Stale capture")
                 if snapshot.before.revision==old.revision and digest!=digest_old:
                     raise InventoryError("Capture changed without a new revision")
-            self.cards=capture_cards(snapshot,profile,budget,progress)
+            self.cards=capture_cards(snapshot,profile,budget,progress,self.comparison)
             self._accepted=(snapshot.before,digest)
         except (InventoryError,OSError):
             # Do not expose local path, document contents, private IDs, or
