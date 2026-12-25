@@ -1,4 +1,4 @@
-"""Onibi 0.1.32: offline build-advisor scaffold, not a game decoder."""
+"""Onibi 0.1.33: offline build-advisor scaffold, not a game decoder."""
 from __future__ import annotations
 
 import argparse
@@ -32,7 +32,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.32"
+VERSION = "0.1.33"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -556,9 +556,65 @@ def full_self_test(backend):
             child.stdout.close()
 
 
+def familiarity_fixture_process():
+    import struct
+    buf=C.create_string_buffer(8192)
+    base=(C.addressof(buf)+4095)&~4095
+    def fill(value,frac):
+        data=bytearray(4096)
+        for offset,fmt,raw in ((128,"<H",value),(512,"<I",value),(1024,"<I",value*100+frac),(1536,"<I",123)):
+            struct.pack_into(fmt,data,offset,raw)
+        C.memmove(base,bytes(data),len(data))
+    fill(123,17)
+    print(json.dumps({"address":base,"length":4096}),flush=True)
+    for value,frac in ((135,99),(149,2)):
+        if sys.stdin.readline().strip()!="NEXT":return
+        fill(value,frac);print("READY",flush=True)
+    sys.stdin.readline()
+
+def familiarity_self_test(backend):
+    from familiarity_observe import run_familiarity
+    from anchor_observe import Region
+    from full_observe import eligible
+    command=[sys.executable,"_familiarity_fixture"] if getattr(sys,"frozen",False) else [sys.executable,os.path.abspath(__file__),"_familiarity_fixture"]
+    child=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    try:
+        fixture=json.loads(child.stdout.readline())
+        addr,length=fixture["address"],fixture["length"]
+        with backend.open(child.pid,query_regions=True) as handle:
+            original=backend.region_at(handle,addr)
+            if not eligible(original) or addr+length>original.base+original.size:
+                raise ProbeError("Unexpected familiarity fixture allocation")
+            region=Region(addr,length,original.state,original.protect,original.kind)
+            class FixtureBackend:
+                def regions(self,h):yield region
+                def region_at(self,h,p):
+                    if not addr<=p<addr+length or backend.region_at(h,addr)!=original:
+                        raise ProbeError("Fixture mapping changed")
+                    return region
+                def read_exact(self,h,p,n):
+                    if not addr<=p or p+n>addr+length:raise ProbeError("Outside familiarity fixture")
+                    return backend.read_exact(h,p,n)
+            def confirm(previous,phase):
+                child.stdin.write("NEXT\n");child.stdin.flush()
+                if child.stdout.readline().strip()!="READY":raise ProbeError("Fixture transition failed")
+                return (135,149)[phase-1]
+            r=run_familiarity(FixtureBackend(),handle,123,confirm)
+            if not r["baseline"]["coverage_complete"] or len(r["phases"])!=2:
+                raise ProbeError("Familiarity phase incomplete")
+            rows={x["encoding"]:x["retained"] for x in r["phases"][-1]["candidates"]}
+            if rows!={"u16":2,"u32":2,"u32-hundredths":1}:
+                raise ProbeError("Familiarity fixture transition mismatch")
+            return {**r,"status":"pass","fixture":"synthetic-familiarity-child"}
+    finally:
+        if child.stdin:child.stdin.close()
+        try:child.wait(timeout=3)
+        except subprocess.TimeoutExpired:child.kill();child.wait()
+        if child.stdout:child.stdout.close()
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "core-fusion-demo", "core-fusion-check", "build-brief-demo", "build-brief-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "full-reference-observe", "locale-key-observe", "diagnostic-session", "diagnostic-session-self-test", "reference-self-test", "full-reference-self-test", "locale-key-self-test", "_locale_fixture", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "gear-demo", "gear-check", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "core-fusion-demo", "core-fusion-check", "build-brief-demo", "build-brief-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "full-reference-observe", "locale-key-observe", "diagnostic-session", "familiarity-session", "familiarity-self-test", "_familiarity_fixture", "diagnostic-session-self-test", "reference-self-test", "full-reference-self-test", "locale-key-self-test", "_locale_fixture", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
     p.add_argument("--measurement", choices=["reference","locale-key"], help="Fixed user-selected diagnostic-session measurement")
     p.add_argument("--session-dir", help="Fresh absolute local diagnostic session directory")
@@ -603,8 +659,8 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     if args.measurement is not None and args.command!="diagnostic-session":
         p.error("--measurement requires diagnostic-session")
-    if (args.command=="diagnostic-session") != (args.session_dir is not None):
-        p.error("--session-dir is required for diagnostic-session only")
+    if (args.command in ("diagnostic-session","familiarity-session")) != (args.session_dir is not None):
+        p.error("--session-dir is required for a diagnostic-session or familiarity-session")
     if (args.command=="gear-plan-multi") != (args.goal is not None):
         p.error("Repeat --goal for gear-plan-multi only")
     anchor_args=(args.expected_build,args.expected_size,args.anchor_name,args.anchor_level,args.anchor_familiarity,
@@ -612,6 +668,29 @@ def main(argv=None) -> int:
     if args.command=="_full_fixture":
         full_fixture_process()
         return 0
+    if args.command=="_familiarity_fixture":
+        familiarity_fixture_process()
+        return 0
+    if args.command=="familiarity-self-test":
+        try:
+            print(json.dumps({"version":VERSION,**familiarity_self_test(WinReadOnly())}))
+            return 0
+        except (RuntimeError,ValueError,OSError,ProbeError):
+            print(json.dumps({"version":VERSION,"status":"unavailable","reason":"Familiarity fixture failed"}))
+            return 2
+    if args.command=="familiarity-session":
+        if not args.offline or any(v is None for v in (args.expected_build,args.expected_size,args.anchor_familiarity)):
+            p.error("Familiarity session requires exact offline game build/size and displayed initial familiarity")
+        if any(v is not None for v in (args.anchor_name,args.anchor_level,args.anchor_base_attack,args.anchor_break,args.anchor_block,args.segment,args.diff_a,args.diff_b,args.record_a,args.record_b,args.input_file)):
+            p.error("Unrelated observation options")
+        from familiarity_observe import observe_game_session
+        try:
+            result=observe_game_session(WinReadOnly(),args.anchor_familiarity,args.expected_build,args.expected_size,Path(args.session_dir),VERSION,
+                select_game=select_game,fingerprint_file=fingerprint_file)
+            return 0 if result=="completed" else 2
+        except (RuntimeError,ValueError,OSError,ProbeError,KeyboardInterrupt):
+            print(json.dumps({"version":VERSION,"status":"unavailable","reason":"Invalid scope or local game access unavailable","inventory":"unverified"}))
+            return 2
     if args.command=="diagnostic-session-self-test":
         from diagnostic_session import session_self_test,SessionError
         try:
