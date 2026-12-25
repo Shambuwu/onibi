@@ -31,6 +31,9 @@ jobs:
           python dashboard.py --output dist/Onibi/dashboard.html
           New-Item -ItemType Directory -Force dist/Onibi/mascot
           Copy-Item mascot/mascot.html, mascot/demo.html dist/Onibi/mascot/
+      - name: Prepare redistributable portable package
+        if: runner.os == 'Windows'
+        run: python prepare_public_package.py dist/Onibi
       - name: Run packaged native fixture
         if: runner.os == 'Windows'
         shell: pwsh
@@ -193,7 +196,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.31-win64
+          name: Onibi-0.1.32-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -213,7 +216,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.31-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.32-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'dashboard.html'))) { throw 'Companion dashboard missing' }
@@ -374,8 +377,8 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.31-Setup
-          path: release/Onibi-0.1.31-Setup.exe
+          name: Onibi-0.1.32-Setup
+          path: release/Onibi-0.1.32-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04
@@ -388,3 +391,77 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: python mascot/test_mascot.py
       - run: python dashboard_tests/browser.py
+  publish-portable:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, mascot-browser]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish exact tested portable preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Never publish PR artifacts, untested builds, or a stale main run.
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > artifacts.json
+          python - <<'PY_RELEASE'
+          import json, os, re
+          from pathlib import Path
+          raw=json.loads(Path("artifacts.json").read_text())
+          matches=[a for a in raw["artifacts"] if re.fullmatch(r"Onibi-\d+\.\d+\.\d+-win64",a["name"]) and not a["expired"]]
+          if len(matches)!=1:
+              raise SystemExit("Expected exactly one tested portable artifact")
+          a=matches[0]
+          w=a["workflow_run"]
+          if w["head_sha"]!=os.environ["GITHUB_SHA"] or str(w["id"])!=os.environ["GITHUB_RUN_ID"] or w["head_branch"]!="main":
+              raise SystemExit("Artifact provenance mismatch")
+          if not re.fullmatch(r"sha256:[0-9a-f]{64}",a["digest"]) or not 0<a["size_in_bytes"]<=64*1024*1024:
+              raise SystemExit("Artifact digest/size invalid")
+          Path("selected.json").write_text(json.dumps(a))
+          PY_RELEASE
+          name="$(jq -er .name selected.json)"
+          artifact_id="$(jq -er .id selected.json)"
+          version="${name#Onibi-}"
+          version="${version%-win64}"
+          tag="v$version"
+          zip="$name.zip"
+          # Refuse to modify any existing tag/release. Reruns must not replace bytes.
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "Version already released or tagged; refusing replacement." >&2
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "$zip"
+          python - <<'PY_RELEASE'
+          import hashlib, json, pathlib, stat, zipfile
+          a=json.loads(pathlib.Path("selected.json").read_text())
+          p=pathlib.Path(a["name"]+".zip")
+          if p.stat().st_size!=a["size_in_bytes"] or hashlib.sha256(p.read_bytes()).hexdigest()!=a["digest"][7:]:
+              raise SystemExit("Artifact digest mismatch")
+          with zipfile.ZipFile(p) as z:
+              seen=set()
+              total=0
+              for e in z.infolist():
+                  n=e.filename
+                  q=pathlib.PurePosixPath(n)
+                  key=n.rstrip("/").casefold()
+                  total+=e.file_size
+                  if not key or q.is_absolute() or ".." in q.parts or "\\" in n or ":" in n or key in seen or stat.S_ISLNK(e.external_attr>>16):
+                      raise SystemExit("Unsafe ZIP entry")
+                  seen.add(key)
+                  if q.name.lower().endswith(".dll") and (q.name.lower().startswith(("api-ms-win-","ext-ms-win-","vcruntime","msvcp","concrt")) or q.name.lower()=="ucrtbase.dll"):
+                      raise SystemExit("Unapproved Microsoft runtime file")
+              if total>256*1024*1024 or len(seen)>5000 or z.testzip() is not None:
+                  raise SystemExit("Invalid ZIP")
+              required={"onibi.exe","dashboard.html","licenses/cpython-windows-license.txt","licenses/cpython-incorporated-licenses.rst","licenses/tcl-license.terms","licenses/tk-license.terms"}
+              if not required<=seen:
+                  raise SystemExit("Missing runtime notices or executable")
+              if z.read("Onibi.exe")[:2]!=b"MZ":
+                  raise SystemExit("Invalid executable")
+          pathlib.Path("SHA256SUMS.txt").write_text(a["digest"][7:]+"  "+p.name+"\n")
+          PY_RELEASE
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release create "$tag" "$zip" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Onibi $version portable preview" --notes "Tested Windows x64 portable preview from commit $GITHUB_SHA. Extract the full ZIP; compatible Microsoft Visual C++ x64 runtime required. Unsigned prototype; live inventory is not verified. All required CI jobs passed."
