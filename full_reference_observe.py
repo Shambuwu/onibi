@@ -96,8 +96,14 @@ def bind_game_full_reference(backend,a,b,expected_sha256,expected_size,*,select_
         def observe(backend,handle,a,b,progress=None):
             return run_scaled_record(backend,handle,a,b,record_a,record_b,
                                      progress=(lambda read,total:progress("scaled-record",read,total)) if progress else None)
+    elif preset=="record-topology":
+        from scaled_record_observe import run_record_topology,validate_topology_samples
+        validate_topology_samples(record_a,record_b)
+        if a is not None or b is not None:raise AnchorError("Topology takes only exact record anchors")
+        def observe(backend,handle,a,b,progress=None):
+            return run_record_topology(backend,handle,record_a,record_b,progress=(lambda read,total:progress("record-topology",read,total)) if progress else None)
     else: raise AnchorError("Unknown fixed measurement preset")
-    if a.name==b.name or not isinstance(expected_sha256,str) or not re.fullmatch(r"[a-f0-9]{64}",expected_sha256) or type(expected_size) is not int or expected_size<=0:
+    if (preset!="record-topology" and a.name==b.name) or not isinstance(expected_sha256,str) or not re.fullmatch(r"[a-f0-9]{64}",expected_sha256) or type(expected_size) is not int or expected_size<=0:
         raise AnchorError("Two distinct anchors and exact expected disk fingerprint required")
     pid=select_game(backend.processes())
     with backend.open(pid,query_regions=True) as handle:

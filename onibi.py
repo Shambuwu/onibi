@@ -34,7 +34,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.39"
+VERSION = "0.1.40"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -418,13 +418,17 @@ def reference_self_test(backend,full=False,locale=False,scaled=False):
                             raise ProbeError("Outside reference fixture")
                         return backend.read_exact(h,p,n)
                 if scaled:
-                    from scaled_record_observe import run_scaled_record
+                    from scaled_record_observe import run_scaled_record,run_record_topology
                     from record_observe import RecordSample
                     result=run_scaled_record(FixtureBackend(),handle,a,b,RecordSample("A1B2",123,234),RecordSample("C3D4",124,235))
                     check=result["record_recheck"]
                     if not result["scan"]["coverage_complete"] or not check or [v["hundredths"] for v in check["rechecked"]]!=[1,1] or not any(p["pairs"]==1 and p["encoding"]=="hundredths" for p in check["same_region_serialized_stride_pairs"]):
                         raise ProbeError("Scaled record fixture mismatch")
-                    return {**result,"status":"pass","fixture":"synthetic-scaled-record-child"}
+                    top=run_record_topology(FixtureBackend(),handle,RecordSample("A1B2",123,234),RecordSample("C3D4",124,235))
+                    group=next(g for g in top["record_recheck"]["topology"]["groups"] if g["id_order"]=="catalogue" and g["encoding"]=="hundredths")
+                    if group["regions_both"]!=1 or group["relative_distance_rows"]!=[{"distance_bytes":144,"pairs":1}] or top["shared_profile_count"]!=0:
+                        raise ProbeError("Record topology fixture mismatch")
+                    return {**result,"status":"pass","fixture":"synthetic-scaled-record-child","topology_fixture":top}
                 if locale:
                     from locale_key_observe import run_locale_key
                     result=run_locale_key(FixtureBackend(),handle,a,b)
@@ -648,7 +652,7 @@ def main(argv=None) -> int:
     p.add_argument("--catalogue-code",action="append",help="Exact four-hex code for catalogue-inspect, up to 64")
     p.add_argument("--catalogue-order",choices=["catalogue","reversed","unknown"],help="Explicit byte order, default unknown")
     p.add_argument("--code-observations",help="Explicit same-revision manual code observation JSON")
-    p.add_argument("--measurement", choices=["reference","locale-key","scaled-record"], help="Fixed user-selected diagnostic-session measurement")
+    p.add_argument("--measurement", choices=["reference","locale-key","scaled-record","record-topology"], help="Fixed user-selected diagnostic-session measurement")
     p.add_argument("--session-dir", help="Fresh absolute local diagnostic session directory")
     p.add_argument("--record-a", help="First catalogue hex|level|familiarity hypothesis")
     p.add_argument("--record-b", help="Second catalogue hex|level|familiarity hypothesis")
@@ -754,9 +758,13 @@ def main(argv=None) -> int:
             print(json.dumps({"version":VERSION,"status":"unavailable","reason":"Diagnostic session fixture failed"}))
             return 2
     if args.command in ("diagnostic-session","full-reference-observe","locale-key-observe"):
-        if not args.offline or any(v is None for v in (args.expected_build,args.expected_size,args.diff_a,args.diff_b)):
-            p.error("Exact offline game build/size and both visible samples required")
-        scaled=args.measurement=="scaled-record"
+        topology=args.measurement=="record-topology"
+        if not args.offline or any(v is None for v in (args.expected_build,args.expected_size)):
+            p.error("Exact offline game build/size required")
+        if topology:
+            if args.diff_a is not None or args.diff_b is not None:p.error("Topology accepts only record-a and record-b")
+        elif args.diff_a is None or args.diff_b is None:p.error("Both visible samples required")
+        scaled=args.measurement=="scaled-record" or topology
         if scaled and (args.record_a is None or args.record_b is None):
             p.error("Scaled-record measurement requires the two catalogue hypotheses")
         if not scaled and (args.record_a is not None or args.record_b is not None):
@@ -768,15 +776,15 @@ def main(argv=None) -> int:
         from differential_observe import parse_sample
         from anchor_observe import AnchorError
         try:
-            a,b=parse_sample(args.diff_a),parse_sample(args.diff_b)
-            preset="scaled-record" if scaled else "locale-key" if args.command=="locale-key-observe" or args.measurement=="locale-key" else "reference"
+            a,b=(None,None) if topology else (parse_sample(args.diff_a),parse_sample(args.diff_b))
+            preset="record-topology" if topology else "scaled-record" if scaled else "locale-key" if args.command=="locale-key-observe" or args.measurement=="locale-key" else "reference"
             from record_observe import parse_record
             ra,rb=(parse_record(args.record_a),parse_record(args.record_b)) if scaled else (None,None)
             with bind_game_full_reference(WinReadOnly(),a,b,args.expected_build,args.expected_size,
                 select_game=select_game,fingerprint_file=fingerprint_file,preset=preset,record_a=ra,record_b=rb,
                 progress=lambda phase,n,total: print(f"{phase}: {n/1024**3:.2f} / {total/1024**3:.2f} GiB",file=sys.stderr,flush=True)) as measure:
                 if args.command=="diagnostic-session":
-                    result=run_session(Path(args.session_dir),measure,VERSION,measurement="scaled-record-header" if scaled else "locale-key-header" if preset=="locale-key" else "exact-name-reference",report=lambda msg:print(msg,flush=True))
+                    result=run_session(Path(args.session_dir),measure,VERSION,measurement="record-topology-header" if topology else "scaled-record-header" if scaled else "locale-key-header" if preset=="locale-key" else "exact-name-reference",report=lambda msg:print(msg,flush=True))
                     return 0 if result["status"] in ("completed","session-expired","user-stopped") else 2
                 print(json.dumps({"version":VERSION,**measure()}))
                 return 0
