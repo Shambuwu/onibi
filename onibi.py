@@ -137,7 +137,8 @@ def fixture_process() -> None:
 
 
 def self_test(backend) -> dict:
-    child = subprocess.Popen([sys.executable, os.path.abspath(__file__), "_fixture"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    command = [sys.executable, "_fixture"] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(__file__), "_fixture"]
+    child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         raw = child.stdout.readline()
         if not raw:
