@@ -1,0 +1,37 @@
+# Onibi 🔥
+
+A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated oni-samurai will offer contextual build advice as the player progresses toward the Underworld and Depths.
+
+## v0.1.0 — acquisition preflight
+
+This initial prototype does **not** decode Nioh 2's inventory. No live offsets have been verified. It provides exact executable discovery, minimal process access, fail-closed read bounds, and a synthetic cross-process verification. It never writes game memory, injects code, automates gameplay, dumps memory, or requests elevated privileges. No OCR. No game files or proprietary assets are included.
+
+On 64-bit Windows with Python 3.12+:
+
+```powershell
+py -3 onibi.py self-test
+py -3 onibi.py probe
+py -3 -m unittest -v
+```
+
+Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
+
+## Roadmap / validation gates
+
+1. Verify native Windows preflight and synthetic read. Validate exact executable/build identity with the user's own offline installation. Stop if ordinary access is refused; no bypasses or privileges escalation.
+2. Establish version-keyed read-only inventory observations, independently cross-checking each field with in-game UI: equipped weapon/armor/accessory slots, item level and +value, rarity, special effects, set/grace, familiarity. Include storage only after validation. No guessing missing item fields. Bounded acquisition, consistent snapshot, invalidate on restart/character switch.
+3. Independently validate attributes, weapon proficiency/learned skills, guardian spirits, attuned Soul Cores, current difficulty and progress. Unsupported fields display unknown.
+4. Model actual owned inventory; constrained gear optimization respecting slots, set-requirement reduction, attribute/weight/attunement limits, stat conflicts, conditional bonuses. Recommend viable near-term upgrades and what to farm next instead of fabricating DPS. Cite rule origins and label uncertainties.
+5. Transparent, click-through, optionally pinned desktop overlay with an original animated oni (idle, thinking, alert, excited). Brief actionable tips, details on demand, pause during combat, low sampling frequency and local-only data by default. No dependence on online game services.
+6. Compare recommendations against real inventory and in-game stats, measure frame impact, confirm Windows install, then version and package.
+
+## Sources for further research
+
+- [Official game manual](https://www.gamecity.ne.jp/manual/t2wNiSht/steam/usa/4000.html)
+- [Nioh 2 Build Bible community research](https://www.reddit.com/r/Nioh/comments/knaqwq/) — verify each relevant rule against observed gameplay; do not redistribute source databases without permission.
+- [Nioh 2 Steam license](https://store.steampowered.com/eula/1325200_eula_0) — read-only offline use does not remove all legal questions; validate the permissible scope before game-specific reverse engineering.
+- [Microsoft ReadProcessMemory](https://learn.microsoft.com/windows/win32/api/memoryapi/nf-memoryapi-readprocessmemory) and [process access rights](https://learn.microsoft.com/en-us/windows/desktop/ProcThread/process-security-and-access-rights)
+
+## Testing status
+
+Eight test cases: seven pass on Linux, one native Windows fixture test is skipped. No actual Nioh 2 process is accessible in the Linux development environment; native Windows and live inventory validation remain open.
