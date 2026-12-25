@@ -34,7 +34,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.40"
+VERSION = "0.1.41"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -428,7 +428,18 @@ def reference_self_test(backend,full=False,locale=False,scaled=False):
                     group=next(g for g in top["record_recheck"]["topology"]["groups"] if g["id_order"]=="catalogue" and g["encoding"]=="hundredths")
                     if group["regions_both"]!=1 or group["relative_distance_rows"]!=[{"distance_bytes":144,"pairs":1}] or top["shared_profile_count"]!=0:
                         raise ProbeError("Record topology fixture mismatch")
-                    return {**result,"status":"pass","fixture":"synthetic-scaled-record-child","topology_fixture":top}
+                    # Exercise the actual on-disk diagnostic mode gate with the
+                    # actual synthetic topology observation; no game access.
+                    from tempfile import TemporaryDirectory
+                    from diagnostic_session import run_session
+                    with TemporaryDirectory() as temp:
+                        target=Path(temp)/"topology-session"
+                        def stop(_):raise KeyboardInterrupt
+                        closure=run_session(target,lambda:top,VERSION,measurement="record-topology-header",now=lambda:0,sleep=stop,report=lambda _:None)
+                        manifest=json.loads((target/"session.json").read_text(encoding="utf-8"));aggregate=json.loads((target/"result-1.json").read_text(encoding="utf-8"))
+                        if closure!={"status":"user-stopped","measurements":1} or manifest["measurement"]!="record-topology-header" or aggregate["status"]!="record-topology-observation" or aggregate["session"]!=manifest["session"] or aggregate["sequence"]!=1:
+                            raise ProbeError("Topology session protocol mismatch")
+                    return {**result,"status":"pass","fixture":"synthetic-scaled-record-child","topology_fixture":top,"topology_session_protocol_verified":True}
                 if locale:
                     from locale_key_observe import run_locale_key
                     result=run_locale_key(FixtureBackend(),handle,a,b)
