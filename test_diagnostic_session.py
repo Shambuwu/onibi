@@ -72,3 +72,20 @@ class SessionTests(unittest.TestCase):
             def cancel():raise KeyboardInterrupt
             r=run_session(Path(tmp)/"s",cancel,"test",report=lambda _:None)
             self.assertEqual(r,{"status":"user-stopped","measurements":0})
+
+    def test_locale_preset_fixed_and_report_type(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/"s";calls=[]
+            def measure():
+                calls.append(1)
+                return {"status":"locale-key-observation","inventory":"unverified","live_layout_verified":False,
+                        "name_pass":{"stop":"read-failed"},"reference_pass":None}
+            r=run_session(root,measure,"test",measurement="locale-key-header",report=lambda _:None)
+            self.assertEqual(r,{"status":"observation-interrupted","measurements":1})
+            self.assertEqual(json.loads((root/"session.json").read_text())["measurement"],"locale-key-header")
+            self.assertEqual(json.loads((root/"result-1.json").read_text())["status"],"locale-key-observation")
+            with self.assertRaises(SessionError):
+                run_session(Path(tmp)/"bad",measure,"test",measurement="arbitrary",report=lambda _:None)
+            self.assertFalse((Path(tmp)/"bad").exists())
+            result=run_session(Path(tmp)/"wrong",measure,"test",measurement="exact-name-reference",report=lambda _:None)
+            self.assertEqual(result["measurements"],0)

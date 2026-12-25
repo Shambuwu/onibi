@@ -97,8 +97,10 @@ class SessionFiles:
             raise SessionError("Request must be the fixed session refresh")
         return True
 
+MEASUREMENTS={"exact-name-reference":"full-reference-observation","locale-key-header":"locale-key-observation"}
+
 def _interrupted(result):
-    if result.get("status")!="full-reference-observation":
+    if result.get("status") not in MEASUREMENTS.values():
         return True
     for part in ("name_pass","reference_pass"):
         p=result.get(part)
@@ -106,15 +108,16 @@ def _interrupted(result):
             return True
     return False
 
-def run_session(directory,measure,version,*,now=time.monotonic,sleep=time.sleep,report=print):
+def run_session(directory,measure,version,*,measurement="exact-name-reference",now=time.monotonic,sleep=time.sleep,report=print):
     """Fixed callable compiled into Onibi; request cannot alter it."""
+    if measurement not in MEASUREMENTS: raise SessionError("Unknown fixed measurement")
     f=SessionFiles(directory);begin=now();deadline=begin+MAX_SESSION_SECONDS
     f.publish("session.json",{"version":version,"session":f.token,"operation":"refresh",
-                              "measurement":"exact-name-reference","max_runs":MAX_RUNS,
+                              "measurement":measurement,"max_runs":MAX_RUNS,
                               "session_seconds":MAX_SESSION_SECONDS,"initial_automatic":True,
                               "minimum_seconds_between_starts":MIN_INTERVAL_SECONDS,"offline_user_confirmed":True,
                               "inventory":"unverified"})
-    report(f"Onibi diagnosis session: {f.path} | fixed read-only exact-name/reference observation | Ctrl+C to stop.")
+    report(f"Onibi diagnosis session: {f.path} | fixed read-only {measurement} observation | Ctrl+C to stop.")
     reason="completed";n=1;complete=0;last=begin-MIN_INTERVAL_SECONDS
     try:
         while n<=MAX_RUNS:
@@ -129,7 +132,7 @@ def run_session(directory,measure,version,*,now=time.monotonic,sleep=time.sleep,
             result=measure()
             # This data is produced by compiled bounded Onibi observation,
             # never by the request file. Enforce the expected aggregate shape.
-            if not isinstance(result,dict) or result.get("status")!="full-reference-observation" or result.get("live_layout_verified") is not False or result.get("inventory")!="unverified":
+            if not isinstance(result,dict) or result.get("status")!=MEASUREMENTS[measurement] or result.get("live_layout_verified") is not False or result.get("inventory")!="unverified":
                 raise SessionError("Unexpected measurement result")
             f.publish(f"result-{n}.json",{"version":version,"session":f.token,"sequence":n,**result})
             complete+=1
