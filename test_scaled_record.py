@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from anchor_observe import AnchorError,Region
 from differential_observe import Sample
 from record_observe import RecordSample
-from scaled_record_observe import run_scaled_record,encodings
+from scaled_record_observe import run_scaled_record,run_record_topology,encodings,topology,MAX_TOPOLOGY_DISTANCE
 from full_reference_observe import bind_game_full_reference
 
 A=Sample("Synthetic Alpha Fists",(123,234,345,456,567,678))
@@ -83,3 +83,50 @@ class ScaledRecordTests(unittest.TestCase):
         with self.assertRaises(AnchorError):run_scaled_record(b,None,A,B,RA,RecordSample("C3D4",124,236))
         with self.assertRaises(AnchorError):
             with bind_game_full_reference(b,A,B,"a"*64,1,select_game=lambda p:7,fingerprint_file=fp,preset="scaled-record") as measure:pass
+
+class TopologyTests(unittest.TestCase):
+    def group(self,verified,orientation="catalogue",encoding="hundredths"):
+        return next(x for x in topology(verified)["groups"] if x["id_order"]==orientation and x["encoding"]==encoding)
+    def test_exact_topology_from_fixture(self):
+        r=run(Backend());top=r["record_recheck"]["topology"]
+        g=next(x for x in top["groups"] if x["id_order"]=="catalogue" and x["encoding"]=="hundredths")
+        self.assertEqual(g["region_shapes"],[{"A":1,"B":1,"regions":1}])
+        self.assertEqual(g["relative_distance_rows"],[{"distance_bytes":144,"pairs":1}])
+        self.assertEqual(g["same_region_pairs"],1);self.assertEqual(g["different_region_pairs"],0)
+        self.assertTrue(top["coverage"]["scan_complete"])
+    def test_three_copies_do_not_become_three_items(self):
+        regions=[Region(BASE+i*8192,8192,0x1000,0x04,0x20000) for i in range(3)]
+        a=[(r.base+32,r,"catalogue","hundredths") for r in regions]
+        b=[(r.base+512,r,"catalogue","hundredths") for r in regions]
+        g=self.group([a,b]);self.assertEqual(g["regions_both"],3);self.assertEqual(g["same_region_pairs"],3);self.assertEqual(g["different_region_pairs"],6)
+        self.assertEqual(g["relative_distance_rows"],[{"distance_bytes":480,"pairs":3}]);self.assertEqual(g["region_shapes"],[{"A":1,"B":1,"regions":3}])
+        self.assertNotIn("address",json.dumps(g));self.assertNotIn("owned",json.dumps(g))
+    def test_no_same_region_not_no_inventory(self):
+        r=Region(BASE,4096,0x1000,0x04,0x20000);q=Region(BASE+4096,4096,0x1000,0x04,0x20000)
+        g=self.group([[(BASE+32,r,"catalogue","hundredths")],[(BASE+4096+32,q,"catalogue","hundredths")]])
+        self.assertEqual(g["regions_both"],0);self.assertEqual(g["different_region_pairs"],1);self.assertEqual(g["relative_distance_rows"],[])
+    def test_overlap_far_and_mixed_excluded(self):
+        r=Region(BASE,2*MAX_TOPOLOGY_DISTANCE,0x1000,0x04,0x20000)
+        a=[(BASE+32,r,"catalogue","hundredths")];b=[(BASE+34,r,"catalogue","hundredths"),(BASE+32+MAX_TOPOLOGY_DISTANCE+2,r,"catalogue","hundredths"),(BASE+512,r,"reversed","hundredths")]
+        g=self.group([a,b]);self.assertEqual(g["overlapping_header_pairs"],1);self.assertEqual(g["out_of_distance_budget_pairs"],1);self.assertEqual(g["relative_distance_rows"],[]);self.assertEqual(g["B_candidates"],2)
+    def test_histogram_bounded(self):
+        r=Region(BASE,8192,0x1000,0x04,0x20000)
+        g=self.group([[(BASE,r,"catalogue","hundredths")],[(BASE+16*i,r,"catalogue","hundredths") for i in range(1,65)]])
+        self.assertEqual(g["same_region_pairs"],64);self.assertEqual(g["relative_distance_count"],64);self.assertEqual(len(g["relative_distance_rows"]),32);self.assertTrue(g["relative_distance_rows_truncated"])
+    def test_partial_coverage_flag(self):
+        r=run(Backend(),budget=4096)
+        self.assertFalse(r["record_recheck"]["topology"]["coverage"]["scan_complete"])
+
+    def test_topology_only_pass_no_profiles(self):
+        r=run_record_topology(Backend(),None,RA,RB,now=lambda:0)
+        self.assertEqual(r["status"],"record-topology-observation")
+        self.assertEqual(r["shared_profile_count"],0)
+        self.assertEqual(r["record_recheck"]["rechecked"],[{"raw":0,"hundredths":1}]*2)
+        self.assertEqual(r["record_recheck"]["topology"]["groups"][1]["relative_distance_rows"],[{"distance_bytes":144,"pairs":1}])
+    def test_topology_preset_build_and_no_extra_samples(self):
+        b=Backend();fp=lambda p:{"executable_sha256":"a"*64,"executable_size":1}
+        with bind_game_full_reference(b,None,None,"a"*64,1,select_game=lambda p:7,fingerprint_file=fp,preset="record-topology",record_a=RA,record_b=RB) as measure:
+            self.assertEqual(measure()["status"],"record-topology-observation")
+        with self.assertRaises(AnchorError):
+            with bind_game_full_reference(b,A,B,"a"*64,1,select_game=lambda p:7,fingerprint_file=fp,preset="record-topology",record_a=RA,record_b=RB) as m:pass
+        with self.assertRaises(AnchorError):run_record_topology(b,None,RA,RecordSample("B2A1",124,235))
