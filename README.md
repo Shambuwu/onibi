@@ -1,6 +1,6 @@
 # Onibi 🔥
 
-A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated oni-samurai will offer contextual build advice as the player progresses toward the Underworld and Depths.
+A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
 ## v0.1.0 — acquisition preflight
 
@@ -14,7 +14,7 @@ py -3 onibi.py probe
 py -3 -m unittest -v
 ```
 
-Or download the portable Windows diagnostic artifact from a successful GitHub Actions run (extract the full folder, then run `Onibi.exe self-test` and `Onibi.exe probe` in PowerShell). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
+Or download `Onibi-0.1.0-Setup.exe` from a successful GitHub Actions run. The unsigned installer is per-user and does not request administrator privileges. Start-menu shortcuts open the self-test or game preflight; it does not install a game mod. The portable Windows diagnostic is also available (extract the full folder). Start Nioh 2 before `probe`. A successful probe says `access-ready`, `inventory: unverified`, `read_bytes: 0`; this does not establish a working inventory reader. The self-test reads only a synthetic buffer in a child process that Onibi owns. On Linux the probe intentionally reports unavailable.
 
 ## Roadmap / validation gates
 
@@ -22,7 +22,7 @@ Or download the portable Windows diagnostic artifact from a successful GitHub Ac
 2. Establish version-keyed read-only inventory observations, independently cross-checking each field with in-game UI: equipped weapon/armor/accessory slots, item level and +value, rarity, special effects, set/grace, familiarity. Include storage only after validation. No guessing missing item fields. Bounded acquisition, consistent snapshot, invalidate on restart/character switch.
 3. Independently validate attributes, weapon proficiency/learned skills, guardian spirits, attuned Soul Cores, current difficulty and progress. Unsupported fields display unknown.
 4. Model actual owned inventory; constrained gear optimization respecting slots, set-requirement reduction, attribute/weight/attunement limits, stat conflicts, conditional bonuses. Recommend viable near-term upgrades and what to farm next instead of fabricating DPS. Cite rule origins and label uncertainties.
-5. Transparent, click-through, optionally pinned desktop overlay with an original animated oni (idle, thinking, alert, excited). Brief actionable tips, details on demand, pause during combat, low sampling frequency and local-only data by default. No dependence on online game services.
+5. Transparent, click-through, optionally pinned desktop overlay with an original animated round calico cat inspired by Scampuss (idle, blinking, thinking, alert, excited). Brief actionable tips, details on demand, pause during combat, low sampling frequency and local-only data by default. No dependence on online game services.
 6. Compare recommendations against real inventory and in-game stats, measure frame impact, confirm Windows install, then version and package.
 
 ## Sources for further research
