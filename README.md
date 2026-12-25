@@ -2,6 +2,14 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.40 — two known header topology
+
+Two independently controlled live familiarity tests supported the same provisional catalogue-order item ID, visible level and scale-100 familiarity header in three candidate locations each. This does **not** establish three owned items, an inventory root or list stride. The new narrower `record-topology` diagnostic accepts only two current exact known provisional catalogue codes, visible levels and familiarity values:
+
+    Onibi.exe diagnostic-session --measurement record-topology --offline --expected-build <sha256> --expected-size <bytes> --session-dir C:\Dev\Onibi\diagnostic-008 --record-a "A1B2|84|159" --record-b "C3D4|78|186"
+
+Use actual independently observed values, not the fictional example. One bounded fixed-header pass skips unrelated nearby-field profile searches. Recheck exact candidate headers and their original mapped regions. Reports aggregate region co-location shapes and bounded unsigned pairwise relative distances (up to 1 MiB, at most 32 rows), separately for both catalogue orientations and raw/hundredths encodings. Also reports missing coverage, stale/capped candidate sets, overlaps and over-budget pairs. No absolute address, unknown byte, region identity, automatic stride, ownership, active slot, full inventory or recommendation is returned. Two co-located headers or a repeated distance are still hypotheses, not a decoded array. Synthetic Windows fixture exercises the exact narrowed preset; no game modification.
+
 ## v0.1.39 — same-session familiarity/header evidence
 
 The optional `--record-a "A1B2|84|118"` on `familiarity-session` binds the exact initial displayed familiarity to a provisional catalogue code and independently visible level. In one bounded baseline, retain only the historical fixed header at candidates already matching the scale-100 field (both catalogue byte orientations separately). At each user-controlled familiarity increase, recheck only survivors and require the same header identity and orientation throughout. A changed header cannot re-enter. Caps and failed reads are reported; no raw data or addresses are output. The console now echoes numeric input and the report saves `initial_display`. This tests whether a dynamic value and the historical header coexist; it does not prove a live record, equipped ownership, or a full inventory. The Windows synthetic fixture independently exercises this binding. No game mutation or automatic input.
