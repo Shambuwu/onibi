@@ -11,6 +11,7 @@ from gear_rules import analyze_gear, gear_demo
 from onibi import VERSION
 from loadout_budget import loadout_demo
 from temper_preview import temper_demo
+from progression import progression_demo, GUIDES, Stage
 
 
 def h(value) -> str:
@@ -163,6 +164,30 @@ def temper_panel(result: dict) -> str:
     """
 
 
+def progress_panel(result: dict) -> str:
+    current = result["current"]
+    current_title = GUIDES[Stage(current["value"])].title if current["state"] == "observed" else "Unknown stage"
+    rows = []
+    for row in result["roadmap"]:
+        access = row["access"]
+        access_text = "Reported accessible" if access["state"] == "observed" and access["value"] else (
+            "Reported unavailable" if access["state"] == "observed" else "Access unknown")
+        guide = GUIDES[Stage(row["stage"])]
+        priorities = "".join(f"<li>{h(p)}</li>" for p in guide.priorities)
+        rows.append(f'<details id="road-{h(row["stage"])}"><summary>{h(row["title"])} · {h(access_text)}</summary>'
+                    f'<p>{h(row["goal"])}</p><ol>{priorities}</ol></details>')
+    actions = "".join(f'<li>{h(p)}</li>' for p in result["priorities"])
+    return f"""
+    <p class="eyebrow">06 / ROADMAP · FICTIONAL PROGRESSION</p>
+    <h2>{h(current_title)}</h2>
+    <p>{h(result["goal"] or "Verify the current stage before giving a definitive next step.")}</p>
+    <h3>Next actions for this example</h3><ol class="road-actions">{actions}</ol>
+    <div class="note" id="next-stage">{h(result["next_action"])}<br>{h(result["access_note"] or "")}</div>
+    <h3>Explore the full roadmap</h3><p>These are stage goals, not proof of your unlocks.</p>
+    <div class="roadmap">{"".join(rows)}</div>
+    """
+
+
 CSS = """
 :root{color-scheme:dark;--ink:#131416;--panel:#1d2123;--line:#393934;--gold:#e4b97b;--cream:#f3e8d7;--muted:#c0b9ac;--teal:#b2e0d1;--amber:#f5c780}
 *{box-sizing:border-box}html{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#141719;color:var(--cream)}
@@ -190,6 +215,7 @@ button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .side h2{font-size:26px;margin:0}.side iframe{display:block;position:relative;width:100%;height:230px;border:0;pointer-events:none}.side p{font-size:14px}.side .speech{padding:12px;background:#151b1c;border-radius:6px;border:1px solid #55786c;text-align:left;color:#e1eee7;min-height:72px}.side .badge{font-size:11px;color:var(--gold);letter-spacing:.14em;text-transform:uppercase}
 .side dl{margin:16px 0 0;display:grid;grid-template-columns:1fr auto;gap:10px 6px;text-align:left;font-size:12px;border-top:1px solid var(--line);padding-top:15px}.side dt{color:var(--muted)}.side dd{margin:0;color:var(--amber);text-align:right}
 footer{padding-top:18px;color:var(--muted);font-size:12px;line-height:1.5}
+.roadmap{display:grid;gap:8px}.roadmap details{padding:10px 12px;border:1px solid var(--line);border-radius:5px;background:#171b1c;color:var(--muted);font-size:13px}.roadmap summary{cursor:pointer;color:var(--cream);font-weight:600;overflow-wrap:anywhere}.roadmap summary:focus-visible{outline:2px solid var(--teal)}.roadmap details p{margin:12px 0 0}.roadmap ol,.road-actions{padding-left:22px;line-height:1.55;color:var(--muted)}.roadmap li,.road-actions li{padding:3px 0}
 @media(max-width:760px){.layout{grid-template-columns:1fr}.side{display:grid;grid-template-columns:140px minmax(0,1fr);gap:8px;text-align:left;align-items:center}.side iframe{height:140px;grid-row:1/5;grid-column:1}.side h2,.side .badge,.side .speech,.side dl{grid-column:2}.side dl{grid-column:1/-1}.side::before{inset:0 auto auto 0;width:180px;height:180px}}
 @media(max-width:420px){main{padding:14px 12px}.status{max-width:130px}.metrics{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.notice{display:block}.side{grid-template-columns:110px minmax(0,1fr)}.side iframe{height:110px}}
 """
@@ -201,7 +227,8 @@ SCRIPT = """
     character: {pose:'alert', text:'A declared attribute minimum is unmet in this example. Check the effect before equipping.'},
     gear: {pose:'thinking', text:'These gear estimates are provisional. I need real observations before offering live advice.'},
     loadout: {pose:'alert', text:'The example Onmyo loadout exceeds its declared capacity. The primary Spirit cost is incomplete.'},
-    temper: {pose:'thinking', text:'Compare the declared costs first. The expensive example needs more gold and material.'}
+    temper: {pose:'thinking', text:'Compare the declared costs first. The expensive example needs more gold and material.'},
+    progress: {pose:'idle', text:'Build for your current stage, not an endgame reward that you cannot access yet.'}
   };
   const buttons = [...document.querySelectorAll('button[data-view]')];
   function select(view) {
@@ -227,7 +254,7 @@ def render_dashboard() -> str:
 <title>Onibi · Local companion preview</title><style>{CSS}</style></head>
 <body><main>
 <header><h1 class="brand">ONIBI<small>Way of the companion · v{h(VERSION)}</small></h1><span class="status">DEMO ONLY · NOT LIVE</span></header>
-<div class="notice"><b>Offline preview.</b> Five independent fictional examples. No game process or actual inventory is read.</div>
+<div class="notice"><b>Offline preview.</b> Six independent fictional examples. No game process or actual inventory is read.</div>
 <div class="layout"><section class="card" aria-label="Build advisor demo">
 <nav aria-label="Example views">
 <button data-view="planner" aria-pressed="true" aria-controls="planner">Set planner</button>
@@ -235,12 +262,14 @@ def render_dashboard() -> str:
 <button data-view="gear" aria-pressed="false" aria-controls="gear">Gear check</button>
 <button data-view="loadout" aria-pressed="false" aria-controls="loadout">Loadout</button>
 <button data-view="temper" aria-pressed="false" aria-controls="temper">Blacksmith</button>
+<button data-view="progress" aria-pressed="false" aria-controls="progress">Roadmap</button>
 </nav>
 <section id="planner" class="panel">{planner_panel(plan)}</section>
 <section id="character" class="panel" hidden>{character_panel(profile.to_dict(), char_gear)}</section>
 <section id="gear" class="panel" hidden>{gear_panel(gear_demo())}</section>
 <section id="loadout" class="panel" hidden>{loadout_panel(loadout_demo())}</section>
 <section id="temper" class="panel" hidden>{temper_panel(temper_demo())}</section>
+<section id="progress" class="panel" hidden>{progress_panel(progression_demo())}</section>
 </section>
 <aside class="side" aria-label="Onibi companion"><div class="badge">Your spirit companion</div><h2>Onibi</h2>
 <iframe id="mascot" title="Animated Onibi cat" sandbox="allow-scripts" src="mascot/mascot.html?state=happy"></iframe>
