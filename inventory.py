@@ -138,6 +138,7 @@ class Item:
     assigned_grace_id: Observation[str]
     weight_milli: Observation[int]
     effects: Observation[tuple[str, ...]]
+    locked: Observation[bool] = Observation.missing()
 
     def __post_init__(self):
         _id(self.instance_id)
@@ -153,6 +154,10 @@ class Item:
         for obs in (self.intrinsic_set_id, self.assigned_grace_id):
             _check_obs(obs, lambda x: _id(x) if x is not None else None)
         _check_obs(self.effects, _effects)
+        def boolean_check(value):
+            if type(value) is not bool:
+                raise InventoryError("Invalid observed lock status")
+        _check_obs(self.locked, boolean_check)
 
     def to_dict(self):
         return {"instance_id": self.instance_id, **{
