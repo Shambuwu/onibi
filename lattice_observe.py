@@ -159,6 +159,29 @@ def run_record_lattice(backend,handle,samples,*,budget=MAX_BYTES,seconds=MAX_SEC
         if recheck_changed:reasons.append('candidate-recheck-changed')
         out['evidence_status']='withheld' if reasons else 'complete-observed-map'
         out['withheld_reasons']=reasons
+        # Preserve positive local co-location separately from the withheld
+        # whole-map comparison. A skipped unrelated region cannot erase a
+        # doubly rechecked full cohort, but may hide competing candidates.
+        # Never publish zero counts or uniqueness for a partial scan.
+        out['partial_positive_cohorts']=None
+        if (reasons==['incomplete-or-unstable-map']
+                and scan['stop']=='region-map-changed'
+                and scan['eligible_bytes']>0
+                and 0<scan['read_bytes']<scan['eligible_bytes']
+                and scan['read_bytes']*100>=scan['eligible_bytes']*95
+                and scan['regions_completed']>0
+                and scan['skipped_changed_regions']>0
+                and scan['regions_completed']+scan['skipped_changed_regions']==scan['eligible_regions']
+                and verified is not None
+                and all(len(rows)>0 and len(rows)==hits for rows,hits in zip(verified,e.hits))):
+            positive=[{'spacing_hypothesis_bytes':g['spacing_hypothesis_bytes'],
+                       'observed_full_cohorts_lower_bound':g['all_anchor_cohorts']}
+                      for g in out['lattice_groups'] if g['all_anchor_cohorts']>0]
+            if positive:
+                out['partial_positive_cohorts']={
+                    'scope':'positive-local-co-location-only',
+                    'global_uniqueness_verified':False,
+                    'rows':positive}
         if reasons:out['lattice_groups']=None
     if neighbor_codes is not None:
         from neighbor_observe import probe_neighbors

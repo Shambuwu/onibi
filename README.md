@@ -2,6 +2,10 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.54 — preserve positive local inventory evidence
+
+A partial `record-inventory` scan with a changed eligible region continues to withhold the full 136/144 spacing comparison. If it read at least 95% of the planned eligible bytes, finished every non-skipped region, hit no caps, and every exact known anchor candidate was retained and rechecked twice without changes, a separately labelled `partial_positive_cohorts` field can record positive complete local co-location only. It reports only spacing hypotheses with actually observed full-cohort lower bounds, never absent spacings, shapes, addresses or uniqueness. An omitted or null field is not evidence that a cohort is absent. Other incomplete stops, stale candidates, missing anchors, cap hits and failed rechecks withhold this field. `evidence_status` remains `withheld` and `lattice_groups` remains null for partial scans; inventory, active ownership, layout, array identity and item counts remain unverified. No new game reads, scan expansion or changed acceptance thresholds.
+
 ## v0.1.53 — lossless displayed effect values, independently of catalogue identity
 
 The explicit effect row template is now v2 (v1 known-code observations still accepted). A manually observed display name and value may be recorded while both `code` and `order` are null. The exact item/revision/row and reconstructed text checks still apply. Code identity then remains unknown; the audit does not choose an ID by label. The output separates missing row observations from a declared name with no value text.
