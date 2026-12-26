@@ -121,3 +121,71 @@ def audit(snapshot, document):
             "scope": "Declared display fields for exact manual inventory instances. Null is an explicit "
                      "not-displayed declaration, not zero. Missing is not inapplicable. No actual item "
                      "ownership, context/profile verification, scaling formula, damage or gear rating."}
+
+# These are arithmetic differences between declared display numbers only.
+# Attack/defense can depend on the character or the comparison target, so
+# never subtract those here. A display delta is not a game-stat prediction.
+_DISPLAY_DELTA_FIELDS = frozenset(("base_attack", "break", "block", "base_defense",
+                                   "toughness", "familiarity_max"))
+
+
+def _pair_status(left, right):
+    if left is None or right is None:
+        return "no-current-item"
+    states = (left["state"], right["state"])
+    if "inconsistent" in states:
+        return "inconsistent"
+    if "missing" in states:
+        return "unobserved"
+    if left["value"] is None or right["value"] is None:
+        return "not-displayed"
+    return "two-observed-values"
+
+
+def _describe_swap_display(validated_audit, current_id, candidate_id):
+    """Called only after validating the sidecar and the manual swap structure."""
+    rows = {r["instance_id"]: r for r in validated_audit["items"]}
+    current = rows[current_id] if current_id is not None else None
+    candidate = rows[candidate_id]
+    paired = (current is not None and current["identity_metadata_known"]
+              and candidate["identity_metadata_known"]
+              and current["display_context"] == Observation.observed("equipped").to_dict()
+              and candidate["display_context"] == Observation.observed("comparison-candidate").to_dict())
+    missing = Observation.missing().to_dict()
+    numbers = []
+    for field in NUMERIC_FIELDS:
+        lhs = current["numbers"].get(field, missing) if current else None
+        rhs = candidate["numbers"].get(field, missing)
+        status = _pair_status(lhs, rhs)
+        delta = None
+        if status == "two-observed-values":
+            if not paired:
+                status = "context-unconfirmed"
+            elif field not in _DISPLAY_DELTA_FIELDS:
+                status = "context-dependent-no-delta"
+            else:
+                status = "declared-display-difference"
+                delta = rhs["value"] - lhs["value"]
+        numbers.append({"field": field, "before": lhs, "after": rhs,
+                        "status": status, "display_delta": delta})
+    scaling = []
+    for field in SCALING_FIELDS:
+        lhs = current["scaling"].get(field, missing) if current else None
+        rhs = candidate["scaling"].get(field, missing)
+        status = _pair_status(lhs, rhs)
+        if status == "two-observed-values":
+            status = ("context-unconfirmed" if not paired else
+                      "same-display-label" if lhs["value"] == rhs["value"] else "different-display-label")
+        scaling.append({"attribute": field, "before": lhs, "after": rhs, "status": status})
+    return {"status": "declared-display-pair" if paired else
+                      "no-current-item" if current is None else "context-unconfirmed",
+            "revision": validated_audit["revision"], "inventory_sha256": validated_audit["inventory_sha256"],
+            "current_id": current_id, "candidate_id": candidate_id,
+            "current_context": current["display_context"] if current else None,
+            "candidate_context": candidate["display_context"],
+            "numeric_fields": numbers, "scaling_labels": scaling,
+            "comparison_target_verified": False, "profile_verified_for_display": False,
+            "inventory_modified": False, "live_verified": False, "recommendation": None,
+            "scope": "Declared display text and limited arithmetic only. Context labels do not establish "
+                     "the same comparison target or live character profile. Attack and Defense are not "
+                     "subtracted, scaling labels are not ranked, and no damage, rating or equip advice follows."}
