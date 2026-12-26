@@ -11,8 +11,8 @@ from equipment_observe import (ROLES, WEAPONS, parse_models, MAX_LEVEL, MAX_HEAD
 from effect_observe import MAX_ROLES, EFFECT_SLOTS, ROLE_PROBE_BYTES, match_state
 from full_reference_observe import MAX_BYTES
 
-SUPPORTED_VERSIONS={'0.1.45','0.1.46','0.1.47','0.1.48','0.1.49','0.1.50','0.1.51','0.1.52','0.1.53','0.1.54','0.1.55','0.1.56','0.1.57','0.1.58','0.1.59'}
-REFRESH_VERSIONS={'0.1.46','0.1.47','0.1.48','0.1.49','0.1.50','0.1.51','0.1.52','0.1.53','0.1.54','0.1.55','0.1.56','0.1.57','0.1.58','0.1.59'}
+SUPPORTED_VERSIONS={'0.1.45','0.1.46','0.1.47','0.1.48','0.1.49','0.1.50','0.1.51','0.1.52','0.1.53','0.1.54','0.1.55','0.1.56','0.1.57','0.1.58','0.1.59','0.1.60'}
+REFRESH_VERSIONS={'0.1.46','0.1.47','0.1.48','0.1.49','0.1.50','0.1.51','0.1.52','0.1.53','0.1.54','0.1.55','0.1.56','0.1.57','0.1.58','0.1.59','0.1.60'}
 # NTFS file-time and Python wall-clock sampling can differ briefly.
 # Sequence, digest, manifest and explicit refresh limits remain mandatory.
 CLOCK_SKEW_SECONDS=1.0
@@ -272,7 +272,7 @@ def _validate_report(data,manifest,n,previous=None):
     plan=data.get('transition_plan')
     original_codes=dict(codes)
     if 'transition_plan' in data:
-        if manifest['version'] not in ('0.1.49','0.1.50','0.1.51','0.1.52','0.1.53','0.1.54','0.1.55','0.1.56','0.1.57','0.1.58','0.1.59') or not isinstance(plan,dict) or set(plan)!={'role','original_code','alternate_code'}:raise ViewError('Invalid transition plan')
+        if manifest['version'] not in ('0.1.49','0.1.50','0.1.51','0.1.52','0.1.53','0.1.54','0.1.55','0.1.56','0.1.57','0.1.58','0.1.59','0.1.60') or not isinstance(plan,dict) or set(plan)!={'role','original_code','alternate_code'}:raise ViewError('Invalid transition plan')
         role,original,alternate=(plan[k] for k in ('role','original_code','alternate_code'))
         if not isinstance(role,str) or role not in codes or not all(isinstance(v,str) and re.fullmatch(r'[0-9A-F]{4}',v) for v in (original,alternate)) or original==alternate:raise ViewError('Invalid transition codes')
         expected=alternate if n==2 else original
