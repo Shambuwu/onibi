@@ -204,8 +204,28 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                                     next_button.invoke()
                                 if title.cget("text")!=text_label or expected not in detail.cget("text"):
                                     raise CompanionError("Forge reserve card missing")
+                        if model.skill_path is not None:
+                            for text_label,expected in (("Skills · goal-move","2 declared unlock steps"),
+                                                        ("Skill step 1 · route-a","2 points from example-weapon"),
+                                                        ("Skill budget · example-weapon","3 of 3 declared points spent; 0 remaining"),
+                                                        ("Command · example-high-command","declared unlearned")):
+                                for _ in range(len(model.cards)):
+                                    if title.cget("text")==text_label:
+                                        break
+                                    next_button.invoke()
+                                if title.cget("text")!=text_label or expected not in detail.cget("text"):
+                                    raise CompanionError("Skill route card missing")
                         if test_reload is None or reload_button is None:
                             raise CompanionError("Capture test fixture unavailable")
+                        if model.skill_path is not None:
+                            test_reload("skill")
+                            reload_button.invoke()
+                            if title.cget("text")!="Capture withheld" or len(model.cards)!=1:
+                                raise CompanionError("Invalid skill plan did not clear advice")
+                            test_reload("restore")
+                            reload_button.invoke()
+                            if not any(c.title=="Skills · goal-move" for c in model.cards):
+                                raise CompanionError("Restored skill plan did not restore advice")
                         test_reload(False)
                         reload_button.invoke()
                         if title.cget("text")!="Capture withheld" or model.card.pose is not Pose.ALERT or len(model.cards)!=1:
@@ -261,6 +281,7 @@ def self_test_capture(*,bundle=False):
     from gear_compare import compare_fixture
     from item_display_stats import template as display_template
     from forge_recipe import example_forge
+    from skill_plan import example_plan
     with TemporaryDirectory() as folder:
         path=Path(folder)/"capture.json"
         profile_path=Path(folder)/"profile.json"
@@ -268,6 +289,8 @@ def self_test_capture(*,bundle=False):
         progress_path=Path(folder)/"progress.json"
         display_path=Path(folder)/"display.json"
         forge_path=Path(folder)/"forge.json"
+        skill_path=Path(folder)/"skills.json"
+        _,skills=example_plan()
         _,_,budget,progress=brief_fixture()
         snap,profile,slot,candidate=compare_fixture()
         stamp=replace(snap.before,source=Source.MANUAL)
@@ -297,10 +320,12 @@ def self_test_capture(*,bundle=False):
                 replace(a.costs.value[1],amount=Observation.observed(3)))))
             forge_path.write_text(json.dumps({"forge_options_schema_version":1,
                                   "previews":[a.to_dict(),b.to_dict()]}),encoding="utf-8")
-            for p,obj in ((profile_path,profile),(loadout_path,budget),(progress_path,progress)):
+            for p,obj in ((profile_path,profile),(loadout_path,budget),(progress_path,progress),(skill_path,skills)):
                 p.write_text(json.dumps(replace(obj,stamp=new).to_dict()),encoding="utf-8")
         write_revision(1)
         def mutate(valid):
-            if valid: write_revision(2)
+            if valid=="skill": skill_path.write_text("null",encoding="utf-8")
+            elif valid=="restore": write_revision(1)
+            elif valid: write_revision(2)
             else: forge_path.write_text("null",encoding="utf-8")
-        return launch_companion(self_test=True,model=CaptureModel(path,profile_path,loadout_path,progress_path,comparison=(slot,candidate),bundle=bundle,display_path=display_path,forge_path=forge_path),test_reload=mutate)
+        return launch_companion(self_test=True,model=CaptureModel(path,profile_path,loadout_path,progress_path,comparison=(slot,candidate),bundle=bundle,display_path=display_path,forge_path=forge_path,skill_path=skill_path),test_reload=mutate)
