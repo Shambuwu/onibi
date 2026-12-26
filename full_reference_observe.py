@@ -114,11 +114,14 @@ def bind_game_full_reference(backend,a,b,expected_sha256,expected_size,*,select_
         def observe(backend,handle,a,b,progress=None):
             return run_record_lattice(backend,handle,samples,progress=(lambda read,total:progress(preset,read,total)) if progress else None,neighbor_codes=neighbor_codes)
     elif preset=="equipment-preview":
-        from equipment_observe import run_equipment_preview,parse_models
+        from equipment_observe import EquipmentPreviewSession,parse_models
         parse_models(equipment_models)
+        retained_session=None
         if a is not None or b is not None:raise AnchorError("Equipment preview takes only declared models")
         def observe(backend,handle,a,b,progress=None):
-            return run_equipment_preview(backend,handle,equipment_models,progress=(lambda read,total:progress("equipment-preview",read,total)) if progress else None)
+            nonlocal retained_session
+            if retained_session is None:retained_session=EquipmentPreviewSession(backend,handle,equipment_models)
+            return retained_session.measure(progress=(lambda read,total:progress("equipment-preview",read,total)) if progress else None)
     else: raise AnchorError("Unknown fixed measurement preset")
     if (preset not in ("record-topology","record-lattice","record-neighbors","equipment-preview") and a.name==b.name) or not isinstance(expected_sha256,str) or not re.fullmatch(r"[a-f0-9]{64}",expected_sha256) or type(expected_size) is not int or expected_size<=0:
         raise AnchorError("Two distinct anchors and exact expected disk fingerprint required")
