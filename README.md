@@ -2,6 +2,14 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.70 — Forge reserve choices in the local companion
+
+    Onibi.exe forge-template manual.json --recipe demo-recipe --variant a
+    Onibi.exe forge-template manual.json --recipe demo-recipe --variant b
+    Onibi.exe companion-capture manual.json --forge-options options.json
+
+Save each template, fill only independently declared observations, and put the two previews in the options JSON wrapper described below. An optional Forge sidecar is also supported in capture-bundle mode. For example, two repeatable attempts with 2,000 gold and 6 materials held, keeping 700 gold and 1 material in reserve: variant A costs 500 gold + 2 materials per attempt, and fits the reserve; B costs 400 gold + 3 materials per attempt, saves 200 gold but misses the material reserve by 1. The companion shows separate affordability/access cards and reference-variant batch cost differences, without claiming either roll is better. Unknown repeat quotes or incomplete costs do not yield exact differences. Same-revision edits, stale or invalid explicit Forge input clear the cards; incomplete/conflicting captures suppress Forge advice. This is the ordinary standalone local companion, not in-game Gear Rating UI. No automatic crafting or game access.
+
 ## v0.1.69 — compare alternative Forge material quotes
 
     Onibi.exe forge-options-check manual.json --forge-options options.json
