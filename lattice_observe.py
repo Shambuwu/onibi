@@ -48,8 +48,37 @@ def validate_inventory_samples(samples):
     if samples[0].code==samples[1].code:raise AnchorError('Equipped controls require distinct codes')
 
 
+def _window_support(members, n):
+    """Classify bounded full tuples inside one oversized region/residue.
+
+    For each right endpoint retain every candidate within the span. A complete
+    window with duplicates admits alternative tuples. A later full window also
+    admits a different tuple using its new endpoint. Never choose a subset.
+    Sort once, then visit each member at most twice (at most 4 * MAX_HEADERS).
+    """
+    ordered = sorted(members, key=lambda pair: pair[1])
+    counts = Counter()
+    left = 0
+    found = False
+    for right, (anchor, position) in enumerate(ordered):
+        counts[anchor] += 1
+        while position - ordered[left][1] > MAX_COHORT_SPAN:
+            old = ordered[left][0]
+            counts[old] -= 1
+            if not counts[old]:
+                del counts[old]
+            left += 1
+        if len(counts) == n:
+            if found or right - left + 1 != n:
+                return 'ambiguous'
+            found = True
+    return 'supported' if found else 'inconclusive'
+
+
 def summarize_lattice(verified,n):
-    """Use same original mapped region and residue; neither is exported."""
+    """Internal counts for in-span groups only. Exclusions require separate gating."""
+    if type(n) is not int or n not in (3, 4) or len(verified) != n or any(len(rows) > MAX_HEADERS for rows in verified):
+        raise AnchorError('Invalid lattice candidate budget')
     result=[]
     for stride in STRIDES:
         groups=defaultdict(list)
@@ -58,10 +87,14 @@ def summarize_lattice(verified,n):
                 groups[(region,addr%stride)].append((i,addr))
         shapes=Counter();adj=Counter();oversized=ambiguous=single=multi=full=unique_full=0
         max_distinct=0
+        windows=Counter()
         for members in groups.values():
             counts=Counter(i for i,_ in members)
             if max(a for _,a in members)-min(a for _,a in members)>MAX_COHORT_SPAN:
-                oversized+=1;continue
+                oversized += 1
+                if len(counts) == n:
+                    windows[_window_support(members, n)] += 1
+                continue
             if len(counts)<2:
                 single+=1;continue
             multi+=1;max_distinct=max(max_distinct,len(counts))
@@ -77,10 +110,41 @@ def summarize_lattice(verified,n):
         result.append({'spacing_hypothesis_bytes':stride,'multi_anchor_cohorts':multi,
             'all_anchor_cohorts':full,'single_candidate_per_anchor_full_cohorts':unique_full,'max_distinct_anchors':max_distinct,
             'ambiguous_multi_anchor_cohorts':ambiguous,'single_anchor_cohorts':single,
+            **({'supported_windows':windows['supported'],'ambiguous_windows':windows['ambiguous']} if oversized else {}),
             'oversized_cohorts':oversized,'shape_count':len(shapes),'shape_rows_truncated':len(shapes)>MAX_SHAPES,
             'shape_rows':[{'candidate_counts':dict(zip(LABELS[:n],k)),'cohorts':v} for k,v in sorted_shapes[:MAX_SHAPES]],
             'adjacent_pairs':[{'anchors':LABELS[i]+LABELS[j],'pairs':v} for (i,j),v in sorted(adj.items())]})
     return result
+
+def _spacing_evidence(groups):
+    """Withhold comparative counts when exclusions or competing hypotheses matter.
+
+    Count at most one positive witness per original region/residue. Counts
+    across hypotheses may describe the same candidates and cannot be added.
+    """
+    reasons = []
+    if any(g['oversized_cohorts'] for g in groups):
+        reasons.append('oversized-cohort')
+    if any(g.get('ambiguous_windows') for g in groups):
+        reasons.append('ambiguous-local-window')
+    if any(g['all_anchor_cohorts'] > 1 or g['all_anchor_cohorts'] != g['single_candidate_per_anchor_full_cohorts']
+           for g in groups):
+        reasons.append('ambiguous-full-cohort')
+    supported = [g for g in groups if g['all_anchor_cohorts'] or g.get('supported_windows') or g.get('ambiguous_windows')]
+    if len(supported) > 1:
+        reasons.append('multiple-supported-spacings')
+    positive = []
+    for group in supported:
+        lower = group['single_candidate_per_anchor_full_cohorts'] + group.get('supported_windows', 0)
+        if lower:
+            positive.append({'spacing_hypothesis_bytes':group['spacing_hypothesis_bytes'],
+                             'observed_full_cohorts_lower_bound':lower})
+    local = None
+    if positive:
+        local = {'scope':'positive-local-co-location-only',
+                 'global_uniqueness_verified':False, 'rows':positive}
+    return reasons, local
+
 
 class Evidence:
     def __init__(self,samples,plan,*,inventory_evidence=False):
@@ -146,47 +210,58 @@ def run_record_lattice(backend,handle,samples,*,budget=MAX_BYTES,seconds=MAX_SEC
         'max_cohort_span_bytes':MAX_COHORT_SPAN,'lattice_groups':summarize_lattice(verified,len(samples)) if verified is not None else None}
 
     if accounting_mismatch:out['candidate_accounting']='withheld-unaccounted-hits'
+    # Acquisition quality and geometric ambiguity are independent. A positive
+    # window must never bypass caps, accounting failures or recheck failures.
+    reasons = []
+    if not scan['coverage_complete'] or not scan['eligible_map_stable']:
+        reasons.append('incomplete-or-unstable-map')
+    if any(e.caps):
+        reasons.append('candidate-cap-hit')
+    if accounting_mismatch:
+        reasons.append('candidate-accounting-mismatch')
+    if verified is None and not accounting_mismatch:
+        reasons.append('recheck-failed')
+    elif stale is not None and any(stale):
+        reasons.append('stale-candidates')
+    if recheck_changed:
+        reasons.append('candidate-recheck-changed')
+
+    partial = (inventory_evidence and reasons == ['incomplete-or-unstable-map']
+               and scan['stop'] == 'region-map-changed'
+               and 0 < scan['read_bytes'] < scan['eligible_bytes']
+               and scan['read_bytes'] * 100 >= scan['eligible_bytes'] * 95
+               and scan['regions_completed'] > 0 and scan['skipped_changed_regions'] > 0
+               and scan['regions_completed'] + scan['skipped_changed_regions'] == scan['eligible_regions']
+               and verified is not None
+               and all(len(rows) > 0 and len(rows) == hits for rows, hits in zip(verified, e.hits)))
+    issues, local = _spacing_evidence(out['lattice_groups']) if verified is not None else ([], None)
+    eligible_evidence = not reasons or partial
+    assessment = 'undecidable' if issues or partial else 'observed-map-only'
+    out['spacing_assessment'] = {
+        'status': assessment if eligible_evidence else 'withheld',
+        'reasons': reasons + (issues if eligible_evidence else []),
+        'stride_verified': False, 'global_uniqueness_verified': False, 'absence_verified': False,
+        'scope': 'Spacing hypotheses may share candidates. Do not sum across hypotheses.'}
+    out['local_positive_cohorts'] = local if issues and not reasons else None
+    if issues or reasons:
+        # A legacy consumer must not see zeroes or single-candidate counts
+        # as the outcome of a comparison that could not be completed.
+        out['lattice_groups'] = None
+
     if inventory_evidence:
         out['status']='record-inventory-observation'
         out['scope']='Two declared equipped controls and two declared unequipped weapon samples. Exact distinct candidate tuples may co-locate, but copies, ownership, active slots, stride and inventory completeness remain unverified.'
         for i,sample in enumerate(out['declared_samples']):
             sample['declared_location']='equipped-control' if i<2 else 'unequipped-carried-example'
-        # An incomplete scan, changed mappings, capped candidates or stale
-        # exact anchor prevents interpreting a missing cohort.
-        reasons=[]
-        if not scan['coverage_complete'] or not scan['eligible_map_stable']:reasons.append('incomplete-or-unstable-map')
-        if any(e.caps):reasons.append('candidate-cap-hit')
-        if accounting_mismatch:reasons.append('candidate-accounting-mismatch')
-        if verified is None and not accounting_mismatch:reasons.append('recheck-failed')
-        elif stale is not None and any(stale):reasons.append('stale-candidates')
-        if recheck_changed:reasons.append('candidate-recheck-changed')
-        out['evidence_status']='withheld' if reasons else 'complete-observed-map'
-        out['withheld_reasons']=reasons
-        # Preserve positive local co-location separately from the withheld
-        # whole-map comparison. A skipped unrelated region cannot erase a
-        # doubly rechecked full cohort, but may hide competing candidates.
-        # Never publish zero counts or uniqueness for a partial scan.
-        out['partial_positive_cohorts']=None
-        if (reasons==['incomplete-or-unstable-map']
-                and scan['stop']=='region-map-changed'
-                and scan['eligible_bytes']>0
-                and 0<scan['read_bytes']<scan['eligible_bytes']
-                and scan['read_bytes']*100>=scan['eligible_bytes']*95
-                and scan['regions_completed']>0
-                and scan['skipped_changed_regions']>0
-                and scan['regions_completed']+scan['skipped_changed_regions']==scan['eligible_regions']
-                and verified is not None
-                and all(len(rows)>0 and len(rows)==hits for rows,hits in zip(verified,e.hits))):
-            positive=[{'spacing_hypothesis_bytes':g['spacing_hypothesis_bytes'],
-                       'observed_full_cohorts_lower_bound':g['all_anchor_cohorts']}
-                      for g in out['lattice_groups'] if g['all_anchor_cohorts']>0]
-            if positive:
-                out['partial_positive_cohorts']={
-                    'scope':'positive-local-co-location-only',
-                    'global_uniqueness_verified':False,
-                    'rows':positive}
-        if reasons:out['lattice_groups']=None
+        out['withheld_reasons'] = out['spacing_assessment']['reasons']
+        out['evidence_status'] = 'withheld' if out['withheld_reasons'] else 'complete-observed-map'
+        out['partial_positive_cohorts'] = local if partial else None
     if neighbor_codes is not None:
         from neighbor_observe import probe_neighbors
-        out['neighbors']=probe_neighbors(backend,handle,e,verified,neighbor_codes) if verified is not None else None
+        # Never use recovered windows or competing spacings to authorize probes.
+        # Preserve existing per-group multiplicity and cap diagnostics.
+        block = next((reason for reason in reasons + issues
+                      if reason not in ('candidate-cap-hit', 'ambiguous-full-cohort')), None)
+        out['neighbors'] = (probe_neighbors(backend, handle, e, verified, neighbor_codes, blocked=block)
+                            if verified is not None else None)
     return out
