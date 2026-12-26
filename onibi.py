@@ -17,6 +17,7 @@ from inventory import InventoryError, synthetic_demo
 from gear_compare import compare_swap,compare_demo
 from inventory import Slot
 from gear_rules import analyze_gear, gear_demo, Group, GroupKind, declared_set_context
+from weight_preview import parse_weight_preview
 from gear_planner import plan_set, planner_demo
 from multi_planner import plan_multi, multi_demo, parse_goal
 from character_profile import profile_template, read_profile_file, synthetic_profile_demo
@@ -34,7 +35,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.74"
+VERSION = "0.1.75"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -750,6 +751,8 @@ def main(argv=None) -> int:
     p.add_argument("--set-kind", choices=[k.value for k in GroupKind])
     p.add_argument("--set-id")
     p.add_argument("--pieces", type=int)
+    p.add_argument("--weight-preview",help="Declared total_low|total_high|capacity_low|capacity_high|true/false/unknown (all weights milli), gear-check or gear-compare")
+    p.add_argument("--after-weight-preview",help="Explicit hypothetical after context, gear-compare only")
     p.add_argument("--set-tier",action="append",help="Declared kind|id|required threshold, repeat for gear-check or gear-compare")
     p.add_argument("--set-reducer",action="append",help="Explicit instance_id|true or false; gear-check, gear-compare or gear-plan")
     p.add_argument("--goal", action="append", help="Ordered group kind|id|required pieces, repeat for gear-plan-multi")
@@ -811,6 +814,12 @@ def main(argv=None) -> int:
         p.error("--set-reducer requires gear-check, gear-compare, gear-plan or gear-plan-multi")
     if args.command=="gear-compare" and args.set_reducer is not None and args.set_tier is None:
         p.error("--set-reducer requires at least one --set-tier for gear-compare")
+    if args.weight_preview is not None and args.command not in ("gear-check","gear-compare"):
+        p.error("--weight-preview requires gear-check or gear-compare")
+    if args.after_weight_preview is not None and args.command!="gear-compare":
+        p.error("--after-weight-preview requires gear-compare")
+    if args.command=="gear-compare" and (args.weight_preview is None)!=(args.after_weight_preview is None):
+        p.error("gear-compare requires both explicit weight contexts or neither")
     anchor_args=(args.expected_build,args.expected_size,args.anchor_name,args.anchor_level,args.anchor_familiarity,
                  args.anchor_base_attack,args.anchor_break,args.anchor_block)
     if args.command=="_full_fixture":
@@ -1378,7 +1387,8 @@ def main(argv=None) -> int:
                 profile=read_profile_file(Path(args.profile)) if args.profile else None
                 display_args = {"display_document":read_json_document(Path(args.item_display))} if args.item_display is not None else {}
                 tiers,confirmations=declared_set_context(snapshot,args.set_tier or (),args.set_reducer or ())
-                review=compare_swap(snapshot,*comparison,profile=profile,tiers=tiers,confirmations=confirmations,**display_args)
+                weight_previews=(parse_weight_preview(args.weight_preview),parse_weight_preview(args.after_weight_preview)) if args.weight_preview is not None else None
+                review=compare_swap(snapshot,*comparison,profile=profile,tiers=tiers,confirmations=confirmations,weight_previews=weight_previews,**display_args)
                 print(json.dumps({"version":VERSION,"status":"manual-gear-compare","live_verified":False,"read_bytes":0,"comparison":review}))
                 return 0
             if args.command in ("effect-catalogue-audit","effect-code-template"):
@@ -1400,9 +1410,13 @@ def main(argv=None) -> int:
             if args.command == "gear-check":
                 profile = read_profile_file(Path(args.profile)) if args.profile is not None else None
                 tiers,confirmations=declared_set_context(snapshot,args.set_tier or (),args.set_reducer or ())
+                gear=analyze_gear(snapshot, profile=profile, tiers=tiers, confirmations=confirmations)
+                if args.weight_preview is not None:
+                    weight=parse_weight_preview(args.weight_preview)
+                    gear["weight_review"]=weight.evaluate() if gear["slot_check"]=="slot-compatible" else {"status":"withheld","reason":gear["issue"]}
                 print(json.dumps({"version": VERSION, "status": "manual-gear-check",
                                   "live_verified": False, "read_bytes": 0,
-                                  "gear": analyze_gear(snapshot, profile=profile, tiers=tiers, confirmations=confirmations)}))
+                                  "gear": gear}))
                 return 0
             print(json.dumps({"version": VERSION, "status": "manual-import",
                               "live_verified": False, "read_bytes": 0,

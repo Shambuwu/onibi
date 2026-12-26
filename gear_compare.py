@@ -31,7 +31,7 @@ def _numeric(old,new):
 
 _NO_DISPLAY = object()
 
-def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_DISPLAY,tiers=(),confirmations=None):
+def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_DISPLAY,tiers=(),confirmations=None,weight_previews=None):
     if not isinstance(snapshot,Snapshot) or not isinstance(slot,Slot) or not isinstance(candidate_id,str):
         raise InventoryError("Expected normalized snapshot, explicit slot and owned candidate ID")
     if profile is not None:
@@ -40,9 +40,14 @@ def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_
     out={"status":"withheld","issue":None,"slot":slot.value,"current":None,"candidate":None,
          "numeric_changes":[],"membership_changes":[],"effects":None,"requirements":None,"priorities":[],
          "recommendation":None,"performed":False,"full_legality":"unknown",
-         "scope":"Hypothetical single-slot change of declared observations; no damage, agility or actual set/effect activation inferred. Optional declared tiers are provisional."}
+         "scope":"Hypothetical single-slot change of declared observations; no damage or actual set/effect activation inferred. Optional declared tiers and weight contexts are provisional."}
     if tiers:
         out["tier_review"]={"status":"withheld","rows":[]}
+    if weight_previews is not None:
+        from weight_preview import WeightPreview
+        if not isinstance(weight_previews,tuple) or len(weight_previews)!=2 or not all(isinstance(v,WeightPreview) for v in weight_previews):
+            raise InventoryError("Both declared weight contexts required")
+        out["weight_review"]={"status":"withheld"}
     display_audit = None
     if display_document is not _NO_DISPLAY:
         from item_display_stats import audit
@@ -52,6 +57,7 @@ def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_
     def stop(issue):
         out["issue"]=issue
         if tiers:out["tier_review"]["reason"]=issue
+        if weight_previews is not None:out["weight_review"]["reason"]=issue
         return out
     def add(kind,code,text,**data):
         out["priorities"].append({"kind":kind,"code":code,"text":text,**data})
@@ -67,6 +73,7 @@ def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_
         out["status"]="unchanged";out["current"]=_item_summary(old);out["candidate"]=_item_summary(candidate)
         if display_audit is not None:out["display_evidence"]["reason"]="same-item"
         if tiers:out["tier_review"]["reason"]="same-item"
+        if weight_previews is not None:out["weight_review"]["reason"]="same-item"
         return out
     trial=dict(equipped);trial[slot]=candidate_id
     after=check_configuration(snapshot,trial)
@@ -87,6 +94,16 @@ def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_
                 add("observe","estimated-tier-gain",f"Estimated tier gain: {label}; actual bonus unverified.")
             elif row["transition"]=="unknown":
                 add("verify","tier-transition-unknown",f"Tier transition unconfirmed: {label}; verify membership/reducer evidence.")
+    if weight_previews is not None:
+        from weight_preview import compare_weight_previews
+        out["weight_review"]=compare_weight_previews(*weight_previews)
+        transition=out["weight_review"]["grade_transition"]
+        if transition=="estimated-worse":
+            add("review","estimated-agility-loss","Declared weight context indicates a worse provisional agility grade; verify the in-game preview.")
+        elif transition=="estimated-better":
+            add("observe","estimated-agility-gain","Declared weight context indicates a better provisional agility grade; actual grade unverified.")
+        elif transition=="uncertain":
+            add("verify","agility-transition-unknown","Weight/Ultimate Stamina evidence spans possible grades; confirm displayed agility.")
     # Other slots are identical in the hypothetical change. If swapped
     # memberships are both known, exact change is possible even with unknown
     # unrelated pieces; total counts remain lower/upper bounds.

@@ -2,6 +2,13 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.75 — Weight margins and agility uncertainty
+
+    Onibi.exe gear-check manual.json --weight-preview "69950|70050|100000|100000|false"
+    Onibi.exe gear-compare manual.json --compare-slot melee_1 --candidate-id candidate-id --weight-preview "68000|68000|100000|100000|false" --after-weight-preview "71000|71000|100000|100000|false"
+
+Supply total-low, total-high, capacity-low, capacity-high in integer milli weight units and a separately declared Ultimate Stamina state (true, false, unknown). Equal bounds are exact declared values; wider explicitly supplied bounds represent uncertainty rather than assumed game rounding. The [official manual](https://www.gamecity.ne.jp/manual/t2wNiSht/jp/6000.html) describes weight and movement broadly; threshold values remain the existing provisional community rule. The check reports conservative possible grades and weight headroom ranges at 20/30/70/100%; e.g. a range straddling 70% cannot prove B or C. Compare accepts both independent before and candidate-preview contexts or neither. No inferred total from item weight, assumed capacity/Ultimate Stamina transfer, automatically chosen rounding tolerance, game-verified grade, actual swap or rating. Only structural comparisons enable a review. Negative headroom is a declared excess. Not persisted across capture revisions.
+
 ## v0.1.74 — Declared set and Grace breakpoint checks
 
     Onibi.exe gear-check manual.json --set-tier "named-set|example-set|3" --set-reducer "accessory-id|true"
