@@ -14,7 +14,7 @@ from manual_inventory import _object, parse_json_bytes
 SOURCES = ('waist', 'legs')
 TARGETS = ('legs', 'feet')
 # The preview uses the producer version as its report schema identifier.
-PREVIEW_SCHEMAS = frozenset(('0.1.57', '0.1.58', '0.1.59'))
+PREVIEW_SCHEMAS = frozenset(('0.1.57', '0.1.58', '0.1.59','0.1.60'))
 MAPPING_SCHEMA = 1
 
 
