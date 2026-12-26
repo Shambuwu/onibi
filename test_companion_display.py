@@ -76,6 +76,16 @@ class DisplayCompanionTests(unittest.TestCase):
         self.assertIn("context unconfirmed",cards["Scaling · Heart"])
         self.assertIn("1 displayed comparison",cards["Unbound comparison cards"])
 
+    def test_membership_display_cards_mark_clipping_and_never_infer_set(self):
+        d=json.loads(self.display.read_text())
+        d["items"][self.candidate]["membership_display"]=O({"text":"Fictional Guar","kind":"unknown","completeness":"clipped"}).to_dict()
+        self.display.write_text(json.dumps(d),encoding="utf-8")
+        cards={c.title:c.detail for c in self.model().cards}
+        self.assertIn("Fictional Guar (unknown, clipped)",cards["Display · Set / Grace label"])
+        self.assertIn("Text only",cards["Display · Set / Grace label"])
+        self.assertIn("1 clipped",cards["Set / Grace display labels"])
+        self.assertIn("No set membership inferred",cards["Set / Grace display labels"])
+
     def test_same_revision_edit_withheld_and_new_revision_restores(self):
         m = self.model()
         d = json.loads(self.display.read_text())
