@@ -220,11 +220,13 @@ class CaptureComparisonTests(unittest.TestCase):
                 row=document["items"][item.instance_id]
                 row["display_context"]=obs("inventory")
                 row["numbers"]={"base_attack":obs(v),"block":obs(None)}
+                row["membership_display"]=obs({"text":"Fictional Guar","kind":"unknown","completeness":"clipped"})
         r=compare(before,after,links_template(before,after),before_display=da,after_display=db)
         g=r["display_evidence"]["duplicate_model_descriptors"][0]
         self.assertEqual(g["status"],"unlinked-display-descriptors")
         self.assertEqual({row["instance_id"]:row["numbers"]["base_attack"]["value"] for row in g["before"]},{self.a.instance_id:386,self.b.instance_id:382})
         self.assertEqual(g["before"][0]["numbers"]["block"],obs(None))
+        self.assertEqual(g["before"][0]["membership_display"],obs({"text":"Fictional Guar","kind":"unknown","completeness":"clipped"}))
         self.assertEqual(r["display_evidence"]["rows"],[])
         self.assertEqual(r["confirmed_links"],[])
 
