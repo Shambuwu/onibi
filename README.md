@@ -2,6 +2,17 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.57 — one explicit offline inventory capture
+
+    Onibi.exe inventory-capture-template manual.json
+    Onibi.exe inventory-capture-audit capture.json
+    Onibi.exe inventory-capture-links-template before.json --after-inventory after.json
+    Onibi.exe inventory-capture-diff before.json --after-inventory after.json --capture-links links.json
+
+Save template output as a new explicit local JSON document. The bundle contains the existing manual inventory snapshot, same-revision stock/location evidence and same-revision effect row evidence. The audit checks all four independently declared carried/storehouse gear/stack record scopes, displays unknown item fields and effect rows, and structures explicitly declared display values without requiring an external catalogue. A declared code has no catalogue lookup or verified semantics in this route. Unknown location, quantity, slot, count and conflicting records do not become zero, empty or complete. Record-count consistency describes manual observations only, not actual inventory completeness or ownership.
+
+The comparison template creates an empty one-to-one link list between two explicit bundles of the same capture identity and increasing revisions. Supply only independently confirmed instance links; even equal opaque IDs or identical model/kind text never match automatically. Unlinked candidates remain unlinked, with same-display-model candidate counts only. Contradictory/unknown linked identity blocks field comparisons; conflicting or unknown stock locations withhold location transitions. A user-declared transition is not evidence of actual acquisition, disposal or transfer. All four commands use bounded explicit local JSON only, do not modify input files, and never access the game, network, automatic rating or game data. Existing standalone inventory/stock/effect commands remain compatible.
+
 ## v0.1.56 — one immutable acquisition plan
 
 The four region-bound evidence routes (equipment, lattice, familiarity and scaled-record) now explicitly share a single original validated eligible-region tuple with the bounded acquisition pass. Previously the collector and scanner enumerated separate plans: a newly eligible region could be read by the scanner but omitted by the candidate collector, even when the final comparison appeared unchanged. The final map is still checked separately; no new regions are scanned or automatically retried. Equipment and lattice now report retained and unaccounted known-header hits when not capped; an unexplained difference withholds dependent cohorts, comparisons and effect probes. A cap is not complete accounting. The final comparison separately counts added/changed and removed/changed regions without naming locations. For positive local effects after complete acquisition, only disappearance of already scanned regions is admitted: a newly eligible or changed final region may conceal other candidates and blocks local effect probing. The original complete-map gates and no-ownership/no-layout limits remain. Synthetic regressions reproduce the separate-plan failure, verify shared plan boundaries, block mismatched accounting, and ensure the new region case never produces effect evidence. No additional broad scan, game writes or address export.

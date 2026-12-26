@@ -100,6 +100,15 @@ def template(snapshot):
 
 def audit(snapshot,catalogue,sidecar):
     if not isinstance(catalogue,EffectCatalogue):raise InventoryError("Explicit effect catalogue required")
+    return _audit(snapshot,catalogue,sidecar)
+
+
+def audit_display(snapshot,sidecar):
+    """Validate visible row evidence without any external catalogue or lookup."""
+    return _audit(snapshot,None,sidecar)
+
+
+def _audit(snapshot,catalogue,sidecar):
     d=_object(sidecar,("effect_schema_version","source","session","character","revision","build_sha256","rows"))
     if type(d["effect_schema_version"]) is not int or d["effect_schema_version"] not in (1,SCHEMA_VERSION) or d["source"]!="manual":raise InventoryError("Invalid effect schema")
     stamp=CaptureStamp(Source.MANUAL,d["session"],d["character"],d["revision"],d["build_sha256"])
@@ -146,8 +155,10 @@ def audit(snapshot,catalogue,sidecar):
                 name,display,code,order=o.value
                 row.update(declared_name=name,declared_display_value=display,display_observed=True,
                            structured_display_value=describe_display_value(display),
-                           catalogue_name_group_size=catalogue.name_counts[name])
-                if code is not None:
+                           catalogue_name_group_size=catalogue.name_counts[name] if catalogue is not None else None)
+                if code is not None and catalogue is None:
+                    row.update(status="declared-code-no-catalogue",declared_code=code,declared_order=order.value)
+                elif code is not None:
                     lookup=catalogue.lookup(code,order)
                     row.update(lookup=lookup,matching_name_count=sum(c["name"]==name for c in lookup["candidates"]))
                     if lookup["status"].startswith("ambiguous"):row["status"]="ambiguous-lookup"
@@ -155,6 +166,6 @@ def audit(snapshot,catalogue,sidecar):
                     elif row["matching_name_count"]==1:row["status"]="catalogue-name-consistent"
                     else:row["status"]="catalogue-name-conflict"
             counts[row["status"]]+=1;rows.append(row)
-    return {"status":"manual-effect-catalogue-audit","catalogue":catalogue.report(),"coverage":snapshot.coverage.value,
+    return {"status":"manual-effect-catalogue-audit" if catalogue is not None else "manual-effect-display-audit","catalogue":catalogue.report() if catalogue is not None else None,"coverage":snapshot.coverage.value,
             "row_counts":dict(sorted(counts.items())),"unknown_effect_items":unknown_items,"rows":rows,
             "inventory_modified":False,"live_verified":False,"scope":"Manual item and row-bound metadata comparison, lossless display text interpretation only; no cap/unit/internal value inference, live mapping, rating, ownership or effect activation."}
