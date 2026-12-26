@@ -88,3 +88,35 @@ class EquipmentRefreshButtonTests(unittest.TestCase):
             v=EquipmentView(f.path);self.assertFalse(v.read()['can_request_refresh'])
             with self.assertRaises(ViewError):v.request_refresh()
             self.assertEqual(external.read_text(),'leave alone')
+
+class TransitionViewTests(unittest.TestCase):
+    def fixture(self,tmp):
+        import copy
+        f,d=EquipmentViewTests().fixture(tmp)
+        m=json.loads((f.path/'session.json').read_text());m.update(version='0.1.49',operation='refresh',session_seconds=900,minimum_seconds_between_starts=120);(f.path/'session.json').write_text(json.dumps(m))
+        d.update(version='0.1.49',preview_status='candidate-fields-observed',scan={'coverage_complete':True,'eligible_map_stable':True},transition_plan={'role':'melee_1','original_code':'A001','alternate_code':'BEEF'},transition_phase='baseline')
+        f.publish('result-1.json',d)
+        alt=copy.deepcopy(d);alt.update(sequence=2,measurement_kind='pinned-cohort-refresh',preview_status='candidate-fields-observed-pinned-refresh',scan=None,discovery_scan=d['scan'],refresh_read_bytes=320,transition_phase='alternate')
+        alt['declared_models'][0]['code']='BEEF';alt['candidate_fields'][0].update(declared_catalogue_code='BEEF',level_candidate=80)
+        return f,d,alt
+
+    def test_explicit_transition_view(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f,d,alt=self.fixture(tmp);v=EquipmentView(f.path,['BEEF|Alt'])
+            self.assertIn('Alt',v.read()['refresh_message']);f.publish('result-2.json',alt);snap=v.read()
+            self.assertEqual(snap['rows'][0]['code'],'BEEF');self.assertIn('A001',snap['refresh_message'])
+
+    def test_other_control_change_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f,d,alt=self.fixture(tmp);alt['candidate_fields'][1]['level_candidate']=123
+            f.publish('result-2.json',alt);self.assertEqual(EquipmentView(f.path).read()['status'],'unavailable')
+
+    def test_alternate_plan_replacement_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f,d,alt=self.fixture(tmp);alt['transition_plan']['alternate_code']='CDEF';alt['declared_models'][0]['code']='CDEF';alt['candidate_fields'][0]['declared_catalogue_code']='CDEF'
+            f.publish('result-2.json',alt);self.assertEqual(EquipmentView(f.path).read()['status'],'unavailable')
+
+    def test_discovery_instead_of_pinned_refresh_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f,d,alt=self.fixture(tmp);alt.update(preview_status='candidate-fields-observed',scan=d['scan'])
+            f.publish('result-2.json',alt);self.assertEqual(EquipmentView(f.path).read()['status'],'unavailable')
