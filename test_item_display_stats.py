@@ -69,7 +69,7 @@ class DisplayEvidenceTests(unittest.TestCase):
 
     def test_unbound_comparison_preserves_only_attributable_display_values(self):
         d = self.recorded()
-        self.assertEqual(d["item_display_schema_version"], 2)
+        self.assertEqual(d["item_display_schema_version"], 3)
         self.assertIn("comparison-unbound", d["display_contexts"])
         d["items"][self.a.instance_id]["display_context"] = observed("comparison-unbound")
         r = audit(self.snap, d)
@@ -84,6 +84,7 @@ class DisplayEvidenceTests(unittest.TestCase):
     def test_legacy_schema_preserves_original_exact_metadata_and_role_set(self):
         d = self.recorded()
         d["item_display_schema_version"] = 1
+        for item in d["items"].values(): item.pop("membership_display")
         d["display_contexts"].remove("comparison-unbound")
         row = d["items"][self.a.instance_id]
         self.assertEqual(audit(self.snap, d)["items"][0]["numbers"]["attack"], observed(123))
@@ -95,8 +96,77 @@ class DisplayEvidenceTests(unittest.TestCase):
         with self.assertRaises(InventoryError):
             audit(self.snap, d)
 
+    def test_v2_unbound_accepted_without_new_field(self):
+        d=self.recorded(); d["item_display_schema_version"]=2
+        for item in d["items"].values():item.pop("membership_display")
+        row=d["items"][self.a.instance_id]
+        row["display_context"]=observed("comparison-unbound")
+        self.assertEqual(audit(self.snap,d)["items"][0]["membership_display"],Observation.missing().to_dict())
+        row["membership_display"]=Observation.missing().to_dict()
+        with self.assertRaises(InventoryError):audit(self.snap,d)
+
+    def test_membership_literal_is_not_an_id_or_complete_when_clipped(self):
+        d=self.recorded()
+        row=d["items"][self.a.instance_id]
+        row["display_context"]=observed("comparison-unbound")
+        label={"text":"  Moonlit Her... (2 PIE","kind":"unknown","completeness":"clipped"}
+        row["membership_display"]=observed(label)
+        before=self.snap.to_dict()
+        result=audit(self.snap,d)
+        self.assertEqual(result["items"][0]["membership_display"],observed(label))
+        self.assertEqual(result["membership_display_counts"],{"complete":0,"clipped":1,"unknown":0,"not-displayed":0,"missing":1,"inconsistent":0})
+        self.assertEqual(result["membership_label_review"]["unbound_label_rows"],1)
+        self.assertEqual(result["membership_label_review"]["exact_label_multiple_declared_ids"],[])
+        self.assertIsNone(result["recommendation"])
+        self.assertEqual(self.snap.to_dict(),before)
+
+    def test_exact_complete_label_multiple_ids_are_review_only(self):
+        snap=replace(self.snap,items=(
+            replace(self.a,intrinsic_set_id=Observation.observed("local-a"),assigned_grace_id=Observation.observed(None)),
+            replace(self.b,intrinsic_set_id=Observation.observed("local-b"),assigned_grace_id=Observation.observed(None))))
+        d=template(snap)
+        for row in d["items"].values():
+            row["display_context"]=observed("inventory")
+            row["membership_display"]=observed({"text":"Fictional Guard","kind":"named-set","completeness":"complete"})
+        review=audit(snap,d)["membership_label_review"]
+        self.assertEqual(review["exact_label_multiple_declared_ids"],[{"kind":"named-set","display_text":"Fictional Guard","declared_ids":["local-a","local-b"]}])
+        self.assertEqual(review["unbound_label_rows"],0)
+        d["items"][self.b.instance_id]["membership_display"]["value"]["completeness"]="clipped"
+        review=audit(snap,d)["membership_label_review"]
+        self.assertEqual(review["exact_label_multiple_declared_ids"],[])
+        self.assertEqual(review["unbound_label_rows"],1)
+        d["items"][self.b.instance_id]["membership_display"]["value"]["completeness"]="complete"
+        bad=replace(snap,items=(snap.items[0],replace(snap.items[1],assigned_grace_id=Observation.observed("other-grace"))))
+        d["inventory_sha256"]=template(bad)["inventory_sha256"]
+        self.assertEqual(audit(bad,d)["membership_label_review"]["unbound_label_rows"],1)
+        self.assertEqual(audit(bad,d)["membership_label_review"]["exact_label_multiple_declared_ids"],[])
+
+    def test_membership_observation_states_and_unknown_kind_separate(self):
+        d=self.recorded();a=d["items"][self.a.instance_id];b=d["items"][self.b.instance_id]
+        a["membership_display"]=observed(None)
+        b["membership_display"]=Observation(ObservationState.INCONSISTENT).to_dict()
+        result=audit(self.snap,d)
+        self.assertEqual(result["membership_display_counts"]["not-displayed"],1)
+        self.assertEqual(result["membership_display_counts"]["inconsistent"],1)
+        a["membership_display"]=observed({"text":"A label","kind":"unknown","completeness":"unknown"})
+        self.assertEqual(audit(self.snap,d)["membership_display_counts"]["unknown"],1)
+
+    def test_membership_validates_exact_schema_and_display_context(self):
+        values=({"text":"", "kind":"unknown","completeness":"complete"},
+                {"text":"a\nb","kind":"unknown","completeness":"complete"},
+                {"text":"x"*501,"kind":"unknown","completeness":"complete"},
+                {"text":"guard","kind":"invented","completeness":"complete"},
+                {"text":"guard","kind":"named-set","completeness":"guessed"},
+                {"text":"guard","kind":"named-set","completeness":"complete","id":"guessed"})
+        for value in values:
+            d=self.recorded();d["items"][self.a.instance_id]["membership_display"]=observed(value)
+            with self.assertRaises(InventoryError):audit(self.snap,d)
+        d=template(self.snap)
+        d["items"][self.a.instance_id]["membership_display"]=observed({"text":"guard","kind":"unknown","completeness":"clipped"})
+        with self.assertRaises(InventoryError):audit(self.snap,d)
+
     def test_schema_metadata_validation_cannot_mix_versions(self):
-        for version in (True, 0, 3, "2", None):
+        for version in (True, 0, 4, "3", None):
             d = self.recorded(); d["item_display_schema_version"] = version
             with self.assertRaises(InventoryError):
                 audit(self.snap, d)
@@ -170,6 +240,7 @@ class DisplayEvidenceTests(unittest.TestCase):
             self.assertEqual(json.loads(generated.stdout),template(self.snap))
             d=self.recorded(); row=d["items"][self.a.instance_id]
             row["display_context"]=observed("comparison-unbound")
+            row["membership_display"]=observed({"text":"Fictional Guar","kind":"unknown","completeness":"clipped"})
             def check(doc):
                 b.write_text(json.dumps(doc),encoding="utf-8")
                 return run("item-display-audit",str(a),"--item-display",str(b))
@@ -180,6 +251,12 @@ class DisplayEvidenceTests(unittest.TestCase):
             self.assertFalse(result["live_verified"])
             self.assertEqual(result["items"][0]["display_context"],observed("comparison-unbound"))
             self.assertEqual(result["items"][0]["numbers"]["attack"],observed(123))
+            self.assertEqual(result["items"][0]["membership_display"],row["membership_display"])
+            self.assertEqual(result["membership_display_counts"]["clipped"],1)
+            d["item_display_schema_version"]=2
+            self.assertEqual(check(d).returncode,2)
+            for item in d["items"].values(): item.pop("membership_display")
+            self.assertEqual(check(d).returncode,0)
             d["item_display_schema_version"]=1
             d["display_contexts"].remove("comparison-unbound")
             self.assertEqual(check(d).returncode,2)
