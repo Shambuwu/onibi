@@ -1,12 +1,12 @@
 """Non-mutating comparison of one owned candidate against one equipped slot.
 
 Only declared observations are compared; no score, DPS, set tier activation,
-weight threshold, effect activation, or automatic gear swap is inferred.
+weight threshold, effect activation, or automatic gear swap is inferred. Optional declared thresholds enable provisional tier comparisons.
 """
 from collections import Counter
 from dataclasses import replace
 from inventory import InventoryError,Observation,Slot,Snapshot,Kind,StatRequirement,Attribute
-from gear_rules import check_configuration,group_counts,Group,GroupKind,CheckState
+from gear_rules import check_configuration,group_counts,Group,GroupKind,CheckState,compare_declared_tiers
 from character_profile import CharacterProfile,item_effect_check,synthetic_profile_demo
 
 def _membership(item):
@@ -31,7 +31,7 @@ def _numeric(old,new):
 
 _NO_DISPLAY = object()
 
-def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_DISPLAY):
+def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_DISPLAY,tiers=(),confirmations=None):
     if not isinstance(snapshot,Snapshot) or not isinstance(slot,Slot) or not isinstance(candidate_id,str):
         raise InventoryError("Expected normalized snapshot, explicit slot and owned candidate ID")
     if profile is not None:
@@ -40,7 +40,9 @@ def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_
     out={"status":"withheld","issue":None,"slot":slot.value,"current":None,"candidate":None,
          "numeric_changes":[],"membership_changes":[],"effects":None,"requirements":None,"priorities":[],
          "recommendation":None,"performed":False,"full_legality":"unknown",
-         "scope":"Hypothetical single-slot change of declared observations; no damage, agility, set tier or effect activation inferred."}
+         "scope":"Hypothetical single-slot change of declared observations; no damage, agility or actual set/effect activation inferred. Optional declared tiers are provisional."}
+    if tiers:
+        out["tier_review"]={"status":"withheld","rows":[]}
     display_audit = None
     if display_document is not _NO_DISPLAY:
         from item_display_stats import audit
@@ -48,7 +50,9 @@ def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_
         out["display_evidence"] = {"status":"withheld","reason":"swap-not-structurally-reviewed",
                                    "inventory_modified":False,"live_verified":False}
     def stop(issue):
-        out["issue"]=issue;return out
+        out["issue"]=issue
+        if tiers:out["tier_review"]["reason"]=issue
+        return out
     def add(kind,code,text,**data):
         out["priorities"].append({"kind":kind,"code":code,"text":text,**data})
     if not snapshot.ready_for_comparison:return stop("inventory_not_complete")
@@ -62,6 +66,7 @@ def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_
     if equipped[slot]==candidate_id:
         out["status"]="unchanged";out["current"]=_item_summary(old);out["candidate"]=_item_summary(candidate)
         if display_audit is not None:out["display_evidence"]["reason"]="same-item"
+        if tiers:out["tier_review"]["reason"]="same-item"
         return out
     trial=dict(equipped);trial[slot]=candidate_id
     after=check_configuration(snapshot,trial)
@@ -71,6 +76,17 @@ def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_
     if display_audit is not None:
         from item_display_stats import _describe_swap_display
         out["display_evidence"] = _describe_swap_display(display_audit, old.instance_id if old else None, candidate_id)
+    if tiers:
+        out["tier_review"]={"status":"declared-tier-comparison",
+                            **compare_declared_tiers(before,after,tiers,{} if confirmations is None else confirmations)}
+        for row in out["tier_review"]["rows"]:
+            label=f"{row['kind']} {row['id']} at {row['required']} pieces"
+            if row["transition"]=="estimated-loss":
+                add("review","estimated-tier-loss",f"Estimated tier loss: {label}; verify the actual bonus.")
+            elif row["transition"]=="estimated-gain":
+                add("observe","estimated-tier-gain",f"Estimated tier gain: {label}; actual bonus unverified.")
+            elif row["transition"]=="unknown":
+                add("verify","tier-transition-unknown",f"Tier transition unconfirmed: {label}; verify membership/reducer evidence.")
     # Other slots are identical in the hypothetical change. If swapped
     # memberships are both known, exact change is possible even with unknown
     # unrelated pieces; total counts remain lower/upper bounds.
