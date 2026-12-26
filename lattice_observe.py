@@ -102,16 +102,24 @@ class Evidence:
             kept=[(a,r) for a,r in rows if r in stable];stale[i]+=len(rows)-len(kept);verified[i]=kept
         return verified,stale
 
-def run_record_lattice(backend,handle,samples,*,budget=MAX_BYTES,seconds=MAX_SECONDS,now=time.monotonic,progress=None):
+def run_record_lattice(backend,handle,samples,*,budget=MAX_BYTES,seconds=MAX_SECONDS,now=time.monotonic,progress=None,neighbor_codes=None):
     validate_samples(samples)
+    if neighbor_codes is not None:
+        from neighbor_observe import validate_codes
+        validate_codes(samples,neighbor_codes)
     plan=tuple(r for r in checked_map(backend,handle) if eligible(r));e=Evidence(samples,plan)
     scan=scan_pass(backend,handle,e.collect,16,budget=budget,seconds=seconds,now=now,progress=progress)
     verified=None;stale=None
     if scan['stop'] not in ('read-failed','partial-read','region-query-failed'):
         try:verified,stale=e.verify(backend,handle)
         except (RuntimeError,OSError):pass
-    return {'status':'record-lattice-observation','scan':scan,'inventory':'unverified','live_layout_verified':False,
+    out={'status':'record-neighbor-observation' if neighbor_codes is not None else 'record-lattice-observation','scan':scan,'inventory':'unverified','live_layout_verified':False,
         'scope':'Known catalogue-order hundredths headers only. Co-location and lattice alignment are hypotheses, not proof of consecutive records or ownership.',
         'declared_samples':[{'anchor':LABELS[i],'catalogue_code':s.catalog_code.upper(),'level':s.level,'familiarity':s.familiarity} for i,s in enumerate(samples)],
         'candidate_counts':[{'anchor':LABELS[i],'header_hits_lower':e.hits[i],'cap_hit':e.caps[i],'rechecked':len(verified[i]) if verified is not None else None,'stale':stale[i] if stale is not None else None} for i in range(len(samples))],
         'max_cohort_span_bytes':MAX_COHORT_SPAN,'lattice_groups':summarize_lattice(verified,len(samples)) if verified is not None else None}
+
+    if neighbor_codes is not None:
+        from neighbor_observe import probe_neighbors
+        out['neighbors']=probe_neighbors(backend,handle,e,verified,neighbor_codes) if verified is not None else None
+    return out

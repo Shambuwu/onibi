@@ -2,6 +2,14 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.43 — bounded additional candidate field evidence
+
+A real four-weapon test aligned known anchors for both 136 and 144, with direct melee/ranged adjacency only at 136. The `record-neighbors` preset is a deliberately bounded read-only experiment for additional **explicitly declared known model codes**, not an inventory decoder. It requires four current exact anchors and up to 16 distinct exact catalogue codes, excludes anchor/reverse collisions, gates each spacing on exactly one full four-anchor cohort with one candidate per anchor, and probes only fixed 16-byte header positions within ±12 spacing steps of those anchors inside the original region. No unknown model code or raw content is exported. Recheck the anchors and original map before and after the probe; candidate fields are themselves rechecked. Reports only matching declared code, plausible candidate level (1–300 is a diagnostic gate, not a game cap) and provisional hundredths familiarity if in range; a null familiarity is unknown. Matching locations, including duplicates, are not owned item counts. No inferred slot, stride, inventory completeness, or game writes.
+
+    Onibi.exe diagnostic-session --measurement record-neighbors --offline --expected-build <sha256> --expected-size <bytes> --session-dir C:\Dev\Onibi\diagnostic-011 --record-a "A1B2|84|159" --record-b "C3D4|78|186" --record-c "E5F6|79|89" --record-d "1020|79|44" --neighbor-code AABB
+
+Use actual current observations and codes. Multiple distinct codes may be declared via repeated `--neighbor-code`. The input catalogue itself is not bundled. The packaged synthetic fixture verifies a known candidate level/familiarity and full protocol output; no game access occurs in CI.
+
 ## v0.1.42 — independent three/four-anchor spacing hypotheses
 
 A real two-weapon topology observation found two shared regions with inter-header distances 136 and 7,344 (divisible by both 136 and 144 for the latter). This is only a hypothesis. The fixed `record-lattice` diagnostic tests three or four explicitly known catalogue/level/familiarity triples in one bounded exact catalogue-order scale-100 header scan, then rechecks each original header and mapping. Same-region candidate groups are compared for both fixed spacing hypotheses, 136 and 144. Counts describe distinct supplied anchor labels and candidate multiplicity, not items. Distinguishes all-anchor groups from single-candidate-per-anchor and ambiguous groups, exact single-spacing adjacency, cap and oversized cohort exclusions, scan coverage and stability. No raw fields or absolute address, unknown item data, array root, inferred stride or ownership is exported.
