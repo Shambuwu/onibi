@@ -30,7 +30,7 @@ class CaptureTests(unittest.TestCase):
     def test_actual_cards_not_fictional_examples(self):
         model=CaptureModel(self.path)
         self.assertIn("LOCAL CAPTURE",model.banner)
-        self.assertIn("1 owned items",model.card.detail)
+        self.assertIn("1 declared items",model.card.detail)
         self.assertTrue(any("Example weapon" in c.detail for c in model.cards))
         self.assertFalse(any(c.title=="Hello, samurai!" for c in model.cards))
 
@@ -170,3 +170,87 @@ class BriefCaptureTests(unittest.TestCase):
                                         "--loadout",str(self.paths[2]),"--progress",str(self.paths[3])]),0)
             model=launch.call_args.kwargs["model"]
             self.assertIn("at least 2.5 over",model.cards[1].detail)
+
+class CaptureBundleCompanionTests(unittest.TestCase):
+    setUp = CaptureTests.setUp
+    write = CaptureTests.write
+    revision = CaptureTests.revision
+    def make_bundle(self, snap=None):
+        from inventory_capture import template
+        snap = snap or self.snap
+        d=template(snap)
+        d["stock"]["gear_locations"][snap.items[0].instance_id]=O("carried").to_dict()
+        for loc in ("carried","storehouse"):
+            for kind in ("gear","stacks"):
+                n=1 if loc=="carried" and kind=="gear" else 0
+                d["stock"]["locations"][loc][kind]={"coverage":"complete","independent_record_count":O(n).to_dict()}
+        return d
+
+    def write_bundle(self, d):
+        self.path.write_text(json.dumps(d),encoding="utf-8")
+
+    def test_bundle_integration_and_scope(self):
+        d=self.make_bundle();self.write_bundle(d)
+        m=CaptureModel(self.path,bundle=True)
+        self.assertIn("declared gear rows",m.card.detail)
+        self.assertIn("Not live",m.card.detail)
+        self.assertTrue(any(c.title=="Local inventory" for c in m.cards))
+        self.assertFalse(any("owned items" in c.detail for c in m.cards))
+
+    def test_newer_conflict_clears_build_advice(self):
+        d=self.make_bundle();self.write_bundle(d);m=CaptureModel(self.path,bundle=True)
+        d=self.make_bundle(self.revision(2))
+        d["stock"]["gear_locations"][self.snap.items[0].instance_id]=O("storehouse").to_dict()
+        self.write_bundle(d)
+        self.assertIn("Advice withheld",m.reload().detail)
+        self.assertFalse(any(c.title=="Local inventory" for c in m.cards))
+        self.assertEqual(len(m.cards),4)
+        self.write_bundle(self.make_bundle(self.revision(3)))
+        self.assertIn("Revision 3",m.reload().detail)
+        self.assertTrue(any(c.title=="Local inventory" for c in m.cards))
+
+    def test_same_revision_stock_or_effect_edit_withheld(self):
+        d=self.make_bundle();self.write_bundle(d);m=CaptureModel(self.path,bundle=True)
+        for side in ("stock","effects"):
+            changed=json.loads(json.dumps(d))
+            if side=="stock":
+                changed["stock"]["gear_locations"][self.snap.items[0].instance_id]=Observation.missing().to_dict()
+            else:
+                changed["effects"]["rows"][self.snap.items[0].instance_id][0]["observation"]={
+                    "state":"observed","value":{"name":self.snap.items[0].effects.value[0],"display_value":None,"code":None,"order":None}}
+            from inventory_capture import audit
+            audit(changed)  # independently valid edit must still fail the revision gate
+            self.write_bundle(changed)
+            self.assertEqual(m.reload().title,"Capture withheld")
+            self.write_bundle(d)
+            self.assertIn("Revision 1",m.reload().detail)
+
+    def test_bundle_selected_explicitly_cli(self):
+        from unittest.mock import patch
+        import onibi
+        d=self.make_bundle();self.write_bundle(d)
+        with patch("companion_window.launch_companion",return_value={"status":"closed"}) as launch:
+            self.assertEqual(onibi.main(["companion-capture",str(self.path),"--capture-bundle"]),0)
+            self.assertIn("declared gear rows",launch.call_args.kwargs["model"].card.detail)
+        self.assertEqual(CaptureModel(self.path).card.title,"Capture withheld")
+        import contextlib, io
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            onibi.main(["inventory-capture-audit",str(self.path),"--capture-bundle"])
+
+    def test_partial_bundle_does_not_infer_empty_stock(self):
+        from inventory_capture import template
+        self.write_bundle(template(self.snap))
+        m=CaptureModel(self.path,bundle=True)
+        self.assertIn("Advice withheld",m.card.detail)
+        self.assertIn("incomplete",m.cards[1].detail)
+        self.assertIn("quantities unknown",m.cards[2].detail)
+        self.assertEqual(len(m.cards),4)
+
+    def test_bad_auxiliary_even_on_incomplete_capture_withholds(self):
+        from inventory_capture import template
+        self.write_bundle(template(self.snap))
+        auxiliary=Path(self.temp.name)/"profile.json"
+        auxiliary.write_text(json.dumps(profile_template(self.revision(2)).to_dict()),encoding="utf-8")
+        m=CaptureModel(self.path,auxiliary,bundle=True)
+        self.assertEqual(m.card.title,"Capture withheld")
+        self.assertEqual(len(m.cards),1)

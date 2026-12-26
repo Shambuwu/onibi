@@ -2,6 +2,12 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.61 — integrated capture evidence in the companion
+
+    Onibi.exe companion-capture capture.json --capture-bundle
+
+The optional explicit bundle route opens the existing independent companion with carried/storehouse gear and stack evidence, count consistency, and missing effect-display observations. The underlying gear, stock and effects document is audited together; an incomplete or contradictory stock declaration suppresses build and swap advice instead of falling back to the base inventory. Valid consistent declarations enable the existing hypothetical local reviews, not verified live ownership or equip access. An edited stock or effect sidecar with an unchanged revision invalidates the displayed capture; use a new revision. Same-revision optional profile/loadout/progress requirements remain. The original manual-only command is unchanged except for more precise "declared items" wording. No background polling, new game reads, rating or native UI modification. Windows packaged and installed smoke now exercise the additional bundle-mode window and invalid/newer capture reload.
+
 ## v0.1.60 — bind declared inventory links to both captures
 
 An explicit confirmed link now binds both complete validated capture documents using deterministic JSON content fingerprints. A same-revision edit to any item or stock/effect sidecar invalidates previously declared links. Whitespace and object-key order do not affect binding. Regenerate and reconfirm old version-1 link documents; the inventory capture schema itself stays version 1. This is document integrity, not a signature, item ownership, or live evidence. No game access or new diagnostics.

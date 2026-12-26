@@ -170,7 +170,14 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                     if (not capture_mode and model.card.pose is not Pose.HAPPY) or title.cget("text") != model.card.title:
                         raise CompanionError("Card navigation failed")
                     if capture_mode:
-                        if model.comparison is not None:
+                        if model.bundle:
+                            if title.cget("text")!="Carried evidence" or "declared count matches" not in detail.cget("text"):
+                                raise CompanionError("Bundle scope not displayed")
+                            if not any(c.title=="Hypothetical swap" for c in model.cards):
+                                raise CompanionError("Bundle swap preview missing")
+                            if not any("at least 2.5 over" in c.detail for c in model.cards):
+                                raise CompanionError("Bundle build priority missing")
+                        elif model.comparison is not None:
                             if title.cget("text")!="Hypothetical swap" or "Example candidate weapon" not in detail.cget("text"):
                                 raise CompanionError("Swap preview not displayed")
                             next_button.invoke()
@@ -188,7 +195,7 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                             raise CompanionError("Invalid input did not clear advice")
                         test_reload(True)
                         reload_button.invoke()
-                        if title.cget("text")!="Local inventory" or "Revision 2" not in detail.cget("text"):
+                        if title.cget("text")!=("Inventory capture evidence" if model.bundle else "Local inventory") or "Revision 2" not in detail.cget("text"):
                             raise CompanionError("Valid newer capture did not restore cards")
                     motion_button.invoke()
                     if motion.get() or timer is not None:
@@ -201,7 +208,7 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                     root.update_idletasks()
                     if pin.get() or bool(root.attributes("-topmost")):
                         raise CompanionError("Pin opt-out failed")
-                    result.update(status="pass", fixture="manual-capture-native-window" if capture_mode else "synthetic-native-window", poses=len(images),
+                    result.update(status="pass", fixture=("manual-capture-bundle-native-window" if model.bundle else "manual-capture-native-window") if capture_mode else "synthetic-native-window", poses=len(images),
                                   live_verified=False, read_bytes=0)
                 except Exception as exc:
                     failed.append(exc)
@@ -221,17 +228,18 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
         raise CompanionError("Native companion self-test failed: " + type(failed[0]).__name__) from failed[0]
     if self_test and not result:
         raise CompanionError("Native companion self-test exited early")
-    return result or {"status": "closed", "fixture": "manual-capture-native-window" if capture_mode else "synthetic-native-window",
+    return result or {"status": "closed", "fixture": ("manual-capture-bundle-native-window" if model.bundle else "manual-capture-native-window") if capture_mode else "synthetic-native-window",
                       "live_verified": False, "read_bytes": 0}
 
 
-def self_test_capture():
+def self_test_capture(*,bundle=False):
     """Create only ephemeral synthetic manual schema and exercise real GUI reload."""
     import json
     from tempfile import TemporaryDirectory
     from pathlib import Path
     from dataclasses import replace
-    from inventory import Source
+    from inventory import Source, Observation
+    from inventory_capture import template as capture_template
     from build_brief import brief_fixture
     from gear_compare import compare_fixture
     with TemporaryDirectory() as folder:
@@ -244,11 +252,22 @@ def self_test_capture():
         stamp=replace(snap.before,source=Source.MANUAL)
         def write_revision(n):
             new=replace(stamp,revision=n)
-            path.write_text(json.dumps(replace(snap,before=new,after=new).to_dict()),encoding="utf-8")
+            captured=replace(snap,before=new,after=new)
+            document=captured.to_dict()
+            if bundle:
+                document=capture_template(captured)
+                stock=document["stock"]
+                for item in captured.items:
+                    stock["gear_locations"][item.instance_id]=Observation.observed("carried").to_dict()
+                for loc in ("carried","storehouse"):
+                    for kind in ("gear","stacks"):
+                        count=len(captured.items) if loc=="carried" and kind=="gear" else 0
+                        stock["locations"][loc][kind]={"coverage":"complete","independent_record_count":Observation.observed(count).to_dict()}
+            path.write_text(json.dumps(document),encoding="utf-8")
             for p,obj in ((profile_path,profile),(loadout_path,budget),(progress_path,progress)):
                 p.write_text(json.dumps(replace(obj,stamp=new).to_dict()),encoding="utf-8")
         write_revision(1)
         def mutate(valid):
             if valid: write_revision(2)
             else: path.write_text("invalid",encoding="utf-8")
-        return launch_companion(self_test=True,model=CaptureModel(path,profile_path,loadout_path,progress_path,comparison=(slot,candidate)),test_reload=mutate)
+        return launch_companion(self_test=True,model=CaptureModel(path,profile_path,loadout_path,progress_path,comparison=(slot,candidate),bundle=bundle),test_reload=mutate)
