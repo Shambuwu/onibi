@@ -59,6 +59,30 @@ identities, costs, selection, or build advice. A future validation must compare
 known visible item quantities on the matching game build, verify the scope
 independently, and keep gear and storehouse discovery separate.
 
+## Comparing revisions
+
+`Onibi.exe sdk-bag-diff earlier.json --after-inventory later.json` audits both
+original declared documents before comparing them. It requires identical
+source, session, character, SDK contract and disk fingerprint, and an increasing
+revision. `sdk-bag-audit` reports whether the declared fingerprint matches the
+[pinned SDK build](https://github.com/SandManRe/Musubi-Loader/blob/97c30e94dec91b0fc84595907f5e278cf882fe0d/api/GameCheck.h).
+The comparison withholds deltas when this declaration differs, or either list
+is unavailable, inconsistent or contradicted by a separate quantity result.
+It does not replace a failed list with an empty one.
+
+For two valid, matching declarations the report compares only raw SDK ID sums,
+including whether each ID was present in the corresponding list. An absent ID
+has a sum of zero *in that declared list*, not zero ownership elsewhere. A
+separate count of changed slot rows does not attempt to link items across
+indices. Equal sums with different slot rows are reported without inferring
+reordering, item acquisition, disposal or persistent identity. Each changed ID
+retains the status of its separately requested quantity check (including
+not-requested or unavailable). Coverage counts refer to the union of observed
+raw IDs, not the game's inventory. Matching checks were separate calls, so even
+both matching does not constitute an atomic capture. No live or complete
+inventory, gear classification, crafting availability or recommendations are
+established by this comparison.
+
 
 ## Offline collector core and integration test
 

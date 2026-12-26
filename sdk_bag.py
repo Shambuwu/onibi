@@ -12,6 +12,8 @@ from manual_inventory import _object
 SDK_COMMIT = "97c30e94dec91b0fc84595907f5e278cf882fe0d"
 SDK_API = "1.16.1"
 GAME_PRODUCT_VERSION = "1.28.8.0"
+# Public source declaration, not a local runtime attestation (api/GameCheck.h).
+PINNED_GAME_SHA256 = "d8aedf1a5ba4d5bd5dc5cb84904c60988ad1574c06ed214d254fd0c673aa39a7"
 BAG_SLOTS = 400
 MAX_ID = 65534
 MAX_ROW_QUANTITY = 65535
@@ -120,6 +122,7 @@ def audit(value):
         "sdk_api": SDK_API, "game_product_version": GAME_PRODUCT_VERSION,
         "session": stamp.session, "character": stamp.character, "revision": stamp.revision,
         "build_sha256": stamp.build_sha256, "prepare_result": prep,
+        "declared_build_matches_pinned_sdk": stamp.build_sha256 == PINNED_GAME_SHA256,
         "sample_results": [sample[0] for sample in samples], "declared_rows_equal": stable,
         "observed_records": len(a[1]) if stable else None,
         "rows": [{"index": i, "itemId": j, "quantity": q} for i, j, q in a[1]] if stable else [],
@@ -131,6 +134,70 @@ def audit(value):
                  "IDs are not mapped to Onibi catalogue IDs; no gear/stack classification, carried/storehouse "
                  "completeness, ownership, crafting availability, or game access is established."
     }
+
+
+def compare(before_document, after_document):
+    """Compare only two independently declared SDK list observations.
+
+    Slot indices are positions, not persistent item identities. Even a matching
+    quantity read is another API call, not atomic proof of game ownership.
+    """
+    before, after = audit(before_document), audit(after_document)
+    identity = ("source", "session", "character", "build_sha256", "sdk_commit", "sdk_api")
+    if any(before[k] != after[k] for k in identity):
+        raise InventoryError("SDK bag comparison requires matching source, session, character and build")
+    if after["revision"] <= before["revision"]:
+        raise InventoryError("SDK bag comparison requires an increasing revision")
+    result = {
+        "session": before["session"], "character": before["character"],
+        "build_sha256": before["build_sha256"],
+        "declared_build_matches_pinned_sdk": before["declared_build_matches_pinned_sdk"],
+        "before_revision": before["revision"], "after_revision": after["revision"],
+        "before_audit_status": before["status"], "after_audit_status": after["status"],
+        "changed_slot_count": None, "changed_raw_id_count": None,
+        "same_raw_id_sums_different_slot_rows": None,
+        "quantity_crosscheck_coverage": None, "raw_id_changes": [],
+        "inventory_modified": False, "live_verified": False,
+        "full_inventory_verified": False, "persistent_item_identity_verified": False,
+        "scope": "Comparison of declared SDK bag rows only. Zero denotes absence from an equal "
+                 "declared local list, not absence from owned inventory or storehouse. Slot positions "
+                 "do not identify items; no acquisition, disposal, crafting availability, gear type, "
+                 "or game access is verified. Quantity checks are separately declared calls, not atomic."
+    }
+    if not result["declared_build_matches_pinned_sdk"]:
+        return {**result, "status": "declared-build-not-pinned"}
+    if any(x["status"] != "declared-enumerations-match" for x in (before, after)):
+        return {**result, "status": "comparison-withheld"}
+    def totals(x):
+        return {row["itemId"]: row["sum"] for row in x["observed_sums_by_sdk_id"]}
+    def checks(x):
+        return {row["itemId"]: row["status"] for row in x["quantity_checks"]}
+    def slots(x):
+        return {row["index"]: (row["itemId"], row["quantity"]) for row in x["rows"]}
+    a, b = totals(before), totals(after)
+    ac, bc = checks(before), checks(after)
+    av, bv = slots(before), slots(after)
+    ids = sorted(set(a) | set(b))
+    changes = []
+    for item_id in ids:
+        old, new = a.get(item_id, 0), b.get(item_id, 0)
+        if old != new:
+            changes.append({"itemId": item_id, "before_declared_sum": old,
+                            "after_declared_sum": new, "declared_delta": new-old,
+                            "present_before": item_id in a, "present_after": item_id in b,
+                            "before_quantity_check": ac.get(item_id, "not-requested"),
+                            "after_quantity_check": bc.get(item_id, "not-requested")})
+    changed_slots = sum(av.get(index) != bv.get(index) for index in set(av) | set(bv))
+    matched = "matches-declared-list"
+    return {**result, "status": "declared-bag-comparison",
+            "changed_slot_count": changed_slots, "changed_raw_id_count": len(changes),
+            "same_raw_id_sums_different_slot_rows": bool(changed_slots and not changes),
+            "quantity_crosscheck_coverage": {
+                "observed_id_union_count": len(ids),
+                "matched_before": sum(ac.get(i) == matched for i in ids),
+                "matched_after": sum(bc.get(i) == matched for i in ids),
+                "matched_both": sum(ac.get(i) == bc.get(i) == matched for i in ids)},
+            "raw_id_changes": changes}
 
 
 def demo_document():
