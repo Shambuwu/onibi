@@ -76,6 +76,16 @@ class LinkedDisplayTests(unittest.TestCase):
             self.assertEqual(row["status"],"context-unconfirmed")
             self.assertTrue(all(x["display_delta"] is None for x in row["numeric_fields"]))
 
+    def test_membership_label_changes_remain_separate_observations(self):
+        a=O({"text":"Fictional Guard","kind":"named-set","completeness":"complete"}).to_dict()
+        b=O({"text":"Fictional Guar","kind":"unknown","completeness":"clipped"}).to_dict()
+        self.da["items"][self.old]["membership_display"]=a
+        self.db["items"][self.new]["membership_display"]=b
+        base=compare(self.before,self.after,self.links)
+        r=self.run_pair();d=r.pop("display_evidence")
+        self.assertEqual(r,base)
+        self.assertEqual(d["rows"][0]["membership_display"],{"before":a,"after":b,"status":"separate-label-observations"})
+
     def test_name_conflict_withholds_display(self):
         self.b=replace(self.b,items=(replace(self.b.items[0],name=O("Different model")),))
         self.init_documents()
