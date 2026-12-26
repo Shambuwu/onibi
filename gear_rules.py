@@ -177,6 +177,79 @@ def tier_estimate(counts: GroupCounts, group: Group, required: int,
             "reduction": list(reduction), "status": status, "evidence": SET_RULE.copy()}
 
 
+def declared_set_context(snapshot, raw_tiers=(), raw_reducers=()):
+    """Bound one-shot CLI declarations to distinct inventory instance IDs.
+
+    Group IDs refer to the local normalized schema. Explicit false is evidence;
+    all unmentioned IDs stay unknown. No inference from item names or effects.
+    """
+    from inventory import MAX_ITEMS, _id
+    if (not isinstance(snapshot,Snapshot) or not isinstance(raw_tiers,(tuple,list))
+            or not isinstance(raw_reducers,(tuple,list)) or len(raw_tiers)>128 or len(raw_reducers)>MAX_ITEMS):
+        raise InventoryError("Set context exceeds input budget")
+    tiers=[]
+    seen=set()
+    for raw in raw_tiers:
+        if type(raw) is not str:
+            raise InventoryError("Invalid declared tier")
+        parts=raw.split("|")
+        if len(parts)!=3:
+            raise InventoryError("Tier must be kind|id|required pieces")
+        kind,group_id,count=parts
+        _id(group_id)
+        if not count.isascii() or not count.isdecimal() or len(count)>2:
+            raise InventoryError("Invalid declared tier threshold")
+        try:
+            group=Group(GroupKind(kind),group_id)
+        except ValueError:
+            raise InventoryError("Invalid declared tier group") from None
+        threshold=int(count)
+        key=(group,threshold)
+        if not 1<=threshold<=len(Slot)+1 or key in seen:
+            raise InventoryError("Invalid or duplicate declared tier")
+        seen.add(key)
+        tiers.append(key)
+    owned={item.instance_id for item in snapshot.items}
+    confirmations={}
+    for raw in raw_reducers:
+        if type(raw) is not str:
+            raise InventoryError("Invalid reducer declaration")
+        parts=raw.split("|")
+        if len(parts)!=2:
+            raise InventoryError("Reducer must be instance_id|true or instance_id|false")
+        key,value=parts
+        _id(key)
+        if key not in owned or key in confirmations or value not in ("true","false"):
+            raise InventoryError("Invalid, unowned or duplicate reducer declaration")
+        confirmations[key]=Observation.observed(value=="true")
+    return tuple(tiers),confirmations
+
+
+def compare_declared_tiers(before,after,tiers,confirmations):
+    """Compare two structural previews under the same explicit tier assumptions."""
+    if before.state!=CheckState.COMPATIBLE or after.state!=CheckState.COMPATIBLE:
+        raise InventoryError("Tier comparison requires structurally compatible configurations")
+    if (not isinstance(tiers,tuple) or len(tiers)>128 or any(
+            not isinstance(g,tuple) or len(g)!=2 or not isinstance(g[0],Group) or type(g[1]) is not int
+            or not 1<=g[1]<=len(Slot)+1 for g in tiers) or len(set(tiers))!=len(tiers)):
+        raise InventoryError("Invalid or duplicate declared tiers")
+    counts_a,counts_b=group_counts(before),group_counts(after)
+    reduce_a,reduce_b=reduction_bounds(before,confirmations),reduction_bounds(after,confirmations)
+    rows=[]
+    for group,required in tiers:
+        a=tier_estimate(counts_a,group,required,reduce_a)
+        b=tier_estimate(counts_b,group,required,reduce_b)
+        if "unknown" in (a["status"],b["status"]):
+            status="unknown"
+        elif a["status"]==b["status"]:
+            status="same-estimated-status"
+        else:
+            status="estimated-gain" if b["status"]=="estimated-active" else "estimated-loss"
+        rows.append({"kind":group.kind.value,"id":group.group_id,"required":required,
+                     "before":a,"after":b,"transition":status})
+    return {"rows":rows,"scope":"Declared thresholds and per-instance reducer evidence under the provisional one-piece rule only; no actual set activation or effect values verified."}
+
+
 def _weight(obs: Observation[int], positive=False):
     if not isinstance(obs, Observation):
         raise InventoryError("Expected explicit weight observation")
