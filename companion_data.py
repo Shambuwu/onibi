@@ -11,6 +11,7 @@ from loadout_budget import read_loadout_file
 from progression import read_progress_file
 from build_brief import build_brief
 from gear_compare import compare_swap
+from item_display_stats import audit as audit_display
 from dataclasses import dataclass
 from enum import Enum
 
@@ -86,9 +87,59 @@ def comparison_cards(result):
                 cards.append(Card("Swap · "+key.title()+" effects",clean(lines+suffix,150),Pose.ALERT if key=="removed" else Pose.THINKING))
     return cards
 
-def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=None):
+def _display_value(obs):
+    if obs is None:
+        return "no item"
+    if obs["state"] != "observed":
+        return obs["state"]
+    return "not displayed" if obs["value"] is None else clean(str(obs["value"]), 16)
+
+
+def display_pair_cards(display):
+    if display["status"] == "withheld":
+        return []
+    cards = [Card("Swap · Display evidence",
+                  "Declared display values only. Target and character profile unverified; no damage or rating predicted.",
+                  Pose.THINKING)]
+    for row in display["numeric_fields"]:
+        lhs, rhs = row["before"], row["after"]
+        if (lhs is None or lhs["state"] == "missing") and rhs["state"] == "missing":
+            continue
+        detail = f"{_display_value(lhs)} → {_display_value(rhs)}"
+        if row["display_delta"] is not None:
+            detail += f" ({row['display_delta']:+d} displayed difference)"
+        elif row["status"] == "context-dependent-no-delta":
+            detail += "; context-dependent, no delta"
+        elif row["status"] == "context-unconfirmed":
+            detail += "; context unconfirmed"
+        cards.append(Card("Display · "+row["field"].replace("_"," ").title(),detail,Pose.THINKING))
+    for row in display["scaling_labels"]:
+        lhs, rhs = row["before"], row["after"]
+        if (lhs is None or lhs["state"] == "missing") and rhs["state"] == "missing":
+            continue
+        detail = f"{_display_value(lhs)} → {_display_value(rhs)}; labels only, not ranked."
+        cards.append(Card("Scaling · "+row["attribute"].title(),detail,Pose.THINKING))
+    return cards
+
+
+def display_summary_cards(report):
+    counts = report["numeric_counts"]
+    scaling = report["scaling_counts"]
+    n = sum(c["value-observed"] for c in counts.values())
+    g = sum(c["value-observed"] for c in scaling.values())
+    unknown = sum(c["missing"] + c["inconsistent"] for c in (*counts.values(), *scaling.values()))
+    return [Card("Item display evidence",
+                 f"{n} declared numbers; {g} scaling labels; {unknown} missing or inconsistent fields. Context not live-verified.",
+                 Pose.THINKING)]
+
+
+_NO_DISPLAY = object()
+
+
+def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=None,*,display_document=_NO_DISPLAY):
     if snapshot.before.source!=Source.MANUAL:
         raise InventoryError("Only explicit manual capture input is supported")
+    display = audit_display(snapshot,display_document) if display_document is not _NO_DISPLAY else None
     brief=build_brief(snapshot,profile,budget,progress)
     if not snapshot.ready_for_comparison:
         return (Card("Capture incomplete","No equipment advice. Reload a complete matching capture.",Pose.ALERT),)
@@ -99,7 +150,13 @@ def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=Non
     equipped=[(slot,by_id[o.value]) for slot,o in snapshot.equipped if o.value is not None]
     cards=[Card("Local inventory",f"{len(snapshot.items)} declared items · {len(equipped)} equipped. Revision {clean(str(snapshot.before.revision),20)}. Not live.",Pose.IDLE)]
     if comparison is not None:
-        cards.extend(comparison_cards(compare_swap(snapshot,*comparison,profile=profile)))
+        options = {"display_document":display_document} if display is not None else {}
+        swap = compare_swap(snapshot,*comparison,profile=profile,**options)
+        cards.extend(comparison_cards(swap))
+        if display is not None:
+            cards.extend(display_pair_cards(swap["display_evidence"]))
+    if display is not None:
+        cards.extend(display_summary_cards(display))
     cards.extend(review_cards(brief))
     counts=checked["set_counts"]
     for row in counts["known"]:
@@ -132,17 +189,18 @@ def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=Non
         cards.append(Card(clean(slot.value.replace("-"," ").title(),40),summary,pose))
     return tuple(cards)
 
-def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=None, comparison=None):
+def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=None, comparison=None, *, display_document=_NO_DISPLAY):
     """Show declared evidence first; contradictory or partial stock cannot enable advice."""
     for auxiliary in (profile, budget, progress):
         if auxiliary is not None and (auxiliary.stamp != snapshot.before or auxiliary.stamp != snapshot.after):
             raise InventoryError("Capture auxiliary identity or revision does not match inventory")
+    display = audit_display(snapshot,display_document) if display_document is not _NO_DISPLAY else None
     consistent = report["declared_stock_and_inventory_consistent"]
     cards = [Card("Inventory capture evidence",
                   f"Revision {snapshot.before.revision} · {report['declared_inventory_rows']} declared gear rows. "
                   + ("Declared counts consistent. Not live." if consistent else "Advice withheld: incomplete or conflicting stock evidence."),
                   Pose.THINKING if consistent else Pose.ALERT)]
-    for location, display in (("carried","Carried"),("storehouse","Storehouse")):
+    for location, location_label in (("carried","Carried"),("storehouse","Storehouse")):
         scopes = report["stock"]["locations"][location]
         labels = []
         for kind in ("gear","stacks"):
@@ -156,7 +214,7 @@ def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=N
             if kind == "stacks" and not row["declared_quantity_totals_exact_for_scope"]:
                 status += "; quantities unknown"
             labels.append(f"{kind}: {row['observed_records']} declared rows ({status})")
-        cards.append(Card(display+" evidence",clean("; ".join(labels),160),
+        cards.append(Card(location_label+" evidence",clean("; ".join(labels),160),
                           Pose.THINKING if all(x["record_count_consistent"] for x in scopes.values()) and scopes["stacks"]["declared_quantity_totals_exact_for_scope"] else Pose.ALERT))
     cards.append(Card("Special effect evidence",
                       clean(f"{report['known_effect_rows']} declared effect rows; "
@@ -164,7 +222,9 @@ def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=N
                             f"{len(report['effects_unknown_for_items'])} items with unknown effects. No effect activation verified.",160),
                       Pose.THINKING))
     if consistent:
-        cards.extend(capture_cards(snapshot,profile,budget,progress,comparison))
+        cards.extend(capture_cards(snapshot,profile,budget,progress,comparison,display_document=display_document))
+    elif display is not None:
+        cards.extend(display_summary_cards(display))
     return tuple(cards)
 
 
@@ -176,13 +236,14 @@ class CaptureModel:
     """
     banner="ONIBI  /  LOCAL CAPTURE - NOT LIVE"
     next_label="Next card"
-    def __init__(self,path:Path,profile_path:Path|None=None,loadout_path:Path|None=None,progress_path:Path|None=None,comparison=None,*,bundle=False):
+    def __init__(self,path:Path,profile_path:Path|None=None,loadout_path:Path|None=None,progress_path:Path|None=None,comparison=None,*,bundle=False,display_path:Path|None=None):
         self.path=path
         self.profile_path=profile_path
         self.loadout_path=loadout_path
         self.progress_path=progress_path
         self.comparison=comparison
         self.bundle=bundle
+        self.display_path=display_path
         self._accepted=None
         self.cards=()
         self.index=0
@@ -210,8 +271,10 @@ class CaptureModel:
             profile=read_profile_file(self.profile_path) if self.profile_path is not None else None
             budget=read_loadout_file(self.loadout_path) if self.loadout_path is not None else None
             progress=read_progress_file(self.progress_path) if self.progress_path is not None else None
+            display_document=read_json_document(self.display_path) if self.display_path is not None else _NO_DISPLAY
+            options={"display_document":display_document} if self.display_path is not None else {}
             digest=hashlib.sha256(json.dumps([obj.to_dict() if obj is not None else None
-                                             for obj in (snapshot,profile,budget,progress)]+[_capture_fingerprint(document) if document is not None else None],sort_keys=True).encode("ascii")).digest()
+                                             for obj in (snapshot,profile,budget,progress)]+[_capture_fingerprint(document) if document is not None else None, display_document if self.display_path is not None else None],sort_keys=True).encode("ascii")).digest()
             if self._accepted is not None:
                 old,digest_old=self._accepted
                 if snapshot.before.identity!=old.identity:
@@ -220,8 +283,8 @@ class CaptureModel:
                     raise InventoryError("Stale capture")
                 if snapshot.before.revision==old.revision and digest!=digest_old:
                     raise InventoryError("Capture changed without a new revision")
-            self.cards=(capture_bundle_cards(snapshot,report,profile,budget,progress,self.comparison) if report is not None
-                        else capture_cards(snapshot,profile,budget,progress,self.comparison))
+            self.cards=(capture_bundle_cards(snapshot,report,profile,budget,progress,self.comparison,**options) if report is not None
+                        else capture_cards(snapshot,profile,budget,progress,self.comparison,**options))
             self._accepted=(snapshot.before,digest)
         except (InventoryError,OSError):
             # Do not expose local path, document contents, private IDs, or
