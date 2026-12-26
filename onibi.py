@@ -34,7 +34,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.60"
+VERSION = "0.1.61"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -690,6 +690,7 @@ def main(argv=None) -> int:
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
     p.add_argument("--stock-evidence",help="Explicit local same-revision stock evidence JSON")
     p.add_argument("--after-inventory",help="Newer explicit local inventory or capture JSON for comparison")
+    p.add_argument("--capture-bundle", action="store_true", help="Explicit integrated manual capture bundle for companion-capture")
     p.add_argument("--capture-links",help="Explicit local confirmed one-to-one links JSON for inventory-capture-diff")
     p.add_argument("--catalogue",help="Explicit local item catalogue JSON keyed by catalogue codes")
     p.add_argument("--catalogue-code",action="append",help="Exact four-hex code for catalogue-inspect, up to 64")
@@ -746,6 +747,8 @@ def main(argv=None) -> int:
     p.add_argument("--goal", action="append", help="Ordered group kind|id|required pieces, repeat for gear-plan-multi")
     p.add_argument("--fingerprint", action="store_true", help="For probe only: SHA-256 executable identity, no file content or path output")
     args = p.parse_args(argv)
+    if args.capture_bundle and args.command not in ("companion-capture","companion-capture-self-test"):
+        p.error("--capture-bundle requires companion-capture or its self-test")
     if (args.command=="inventory-stock-audit") != (args.stock_evidence is not None):
         p.error("--stock-evidence is required for inventory-stock-audit only")
     if (args.command in ("inventory-diff","inventory-capture-links-template","inventory-capture-diff")) != (args.after_inventory is not None):
@@ -1076,10 +1079,10 @@ def main(argv=None) -> int:
         from companion_data import CaptureModel
         try:
             if args.command=="companion-capture-self-test":
-                result=self_test_capture()
+                result=self_test_capture(bundle=args.capture_bundle)
             elif args.command=="companion-capture":
                 model=CaptureModel(Path(args.input_file),Path(args.profile) if args.profile else None,
-                                   Path(args.loadout) if args.loadout else None,Path(args.progress) if args.progress else None,comparison)
+                                   Path(args.loadout) if args.loadout else None,Path(args.progress) if args.progress else None,comparison,bundle=args.capture_bundle)
                 result=launch_companion(model=model)
             else:
                 result = launch_companion(self_test=args.command == "companion-self-test")
