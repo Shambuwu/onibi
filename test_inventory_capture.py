@@ -1,0 +1,180 @@
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+import subprocess
+import sys
+import unittest
+
+from inventory import Coverage, InventoryError, Observation, Slot, Source, synthetic_demo
+from inventory_capture import audit, template
+
+
+def obs(value):
+    return Observation.observed(value).to_dict()
+
+
+class CaptureBundleTests(unittest.TestCase):
+    def setUp(self):
+        base = synthetic_demo()
+        stamp = replace(base.before, source=Source.MANUAL)
+        a = replace(base.items[0], effects=Observation.observed(("Fictional bonus +2.5%",)))
+        b = replace(a, instance_id="fictional-identical-second")
+        self.snap = replace(base, before=stamp, after=stamp, items=(a,b))
+        self.a, self.b = a, b
+
+    def bundle(self):
+        d = template(self.snap)
+        stock = d["stock"]
+        stock["gear_locations"] = {self.a.instance_id:obs("carried"), self.b.instance_id:obs("storehouse")}
+        for loc in ("carried","storehouse"):
+            for kind in ("gear","stacks"):
+                stock["locations"][loc][kind] = {"coverage":"complete","independent_record_count":obs(1 if kind=="gear" else 0)}
+        d["effects"]["rows"][self.a.instance_id][0]["observation"] = {
+            "state":"observed","value":{"name":"Fictional bonus","display_value":"+2.5%","code":None,"order":None}}
+        return d
+
+    def test_identical_models_distinct_and_no_catalogue_required(self):
+        d=self.bundle();before=json.dumps(d,sort_keys=True);r=audit(d)
+        self.assertEqual(r["declared_inventory_rows"],2)
+        self.assertTrue(r["declared_stock_and_inventory_consistent"])
+        self.assertEqual(r["known_effect_rows"],2)
+        self.assertEqual(r["unstructured_effect_rows"],1)
+        self.assertEqual(r["effects"]["rows"][0]["structured_display_value"]["coefficient"],25)
+        self.assertEqual(r["effects"]["rows"][0]["status"],"code-unknown")
+        self.assertFalse(r["live_verified"]);self.assertFalse(r["inventory_modified"])
+        self.assertIsNone(r["effects"]["catalogue"])
+        self.assertEqual(json.dumps(d,sort_keys=True),before)
+
+    def test_declared_code_never_lookup_without_catalogue(self):
+        d=self.bundle()
+        d["effects"]["rows"][self.a.instance_id][0]["observation"]["value"].update(code="ABCD",order="unknown")
+        row=audit(d)["effects"]["rows"][0]
+        self.assertEqual(row["status"],"declared-code-no-catalogue")
+        self.assertEqual(row["declared_code"],"ABCD")
+        self.assertNotIn("lookup",row)
+
+    def test_stamp_mismatch_and_untrusted_source(self):
+        for field in ("effects","stock"):
+            d=self.bundle();d[field]["revision"]+=1
+            with self.assertRaises(InventoryError):audit(d)
+        d=self.bundle();d["source"]="live"
+        with self.assertRaises(InventoryError):audit(d)
+
+    def test_missing_location_or_count_prevents_consistency(self):
+        d=self.bundle();d["stock"]["gear_locations"][self.b.instance_id]=Observation.missing().to_dict()
+        self.assertFalse(audit(d)["declared_stock_and_inventory_consistent"])
+        d=self.bundle();d["stock"]["locations"]["carried"]["gear"]["independent_record_count"]=Observation.missing().to_dict()
+        self.assertFalse(audit(d)["declared_stock_and_inventory_consistent"])
+
+    def test_equipped_storehouse_conflict(self):
+        d=self.bundle();d["stock"]["gear_locations"][self.a.instance_id]=obs("storehouse")
+        r=audit(d);self.assertFalse(r["declared_stock_and_inventory_consistent"])
+        self.assertEqual(r["stock"]["equipped_storehouse_conflicts"],[self.a.instance_id])
+
+    def test_unknown_stack_quantity_blocks_exact_totals(self):
+        d=self.bundle()
+        d["stock"]["locations"]["carried"]["stacks"]["independent_record_count"]=obs(1)
+        d["stock"]["stacks"]=[{"record_id":"fictional-stack","model_id":obs("fictional-model"),
+                               "location":obs("carried"),"quantity":Observation.missing().to_dict()}]
+        r=audit(d);self.assertFalse(r["declared_stock_and_inventory_consistent"])
+        self.assertIn("carried:stacks:quantity-totals-not-exact",r["stock_blockers"])
+
+    def test_no_unknown_gear_effect_promoted_to_empty(self):
+        snap=replace(self.snap,items=(self.a,replace(self.b,effects=Observation.missing())))
+        r=audit(template(snap))
+        self.assertEqual(r["effects_unknown_for_items"],[self.b.instance_id])
+        self.assertFalse(r["declared_stock_and_inventory_consistent"])
+
+    def test_cli_template_and_audit_single_file(self):
+        with TemporaryDirectory() as t:
+            inv=Path(t)/"manual.json";bundle=Path(t)/"capture.json"
+            inv.write_text(json.dumps(self.snap.to_dict()),encoding="utf-8")
+            def run(args):return subprocess.run([sys.executable,"onibi.py",*args],capture_output=True,text=True)
+            result=run(["inventory-capture-template",str(inv)])
+            self.assertEqual(result.returncode,0,result.stderr+result.stdout)
+            self.assertEqual(json.loads(result.stdout),template(self.snap))
+            bundle.write_text(json.dumps(self.bundle()),encoding="utf-8")
+            result=run(["inventory-capture-audit",str(bundle)])
+            self.assertEqual(result.returncode,0,result.stderr+result.stdout)
+            self.assertEqual(json.loads(result.stdout)["read_bytes"],0)
+            d=self.bundle();d["stock"]["revision"]+=1
+            bundle.write_text(json.dumps(d),encoding="utf-8")
+            result=run(["inventory-capture-audit",str(bundle)])
+            self.assertEqual(result.returncode,2,result.stderr+result.stdout)
+            self.assertEqual(json.loads(result.stdout)["status"],"invalid-manual-input")
+
+
+class CaptureComparisonTests(unittest.TestCase):
+    setUp=CaptureBundleTests.setUp
+    bundle=CaptureBundleTests.bundle
+    def pair(self):
+        before=self.bundle()
+        after=json.loads(json.dumps(before))
+        for key in ("inventory","stock","effects"):
+            after[key]["revision"]+=1
+        return before,after
+
+    def test_equal_ids_and_identical_models_not_automatically_paired(self):
+        from inventory_capture import links_template, compare
+        before,after=self.pair()
+        r=compare(before,after,links_template(before,after))
+        self.assertEqual(r["confirmed_links"],[])
+        self.assertEqual([x["same_display_model_candidates"] for x in r["unlinked_before"]],[2,2])
+        self.assertEqual([x["same_display_model_candidates"] for x in r["unlinked_after"]],[2,2])
+        self.assertFalse(r["live_verified"])
+
+    def test_explicit_location_move_without_invented_instance(self):
+        from inventory_capture import links_template, compare
+        before,after=self.pair()
+        # The unequipped second weapon moves out of storehouse.
+        after["stock"]["gear_locations"][self.b.instance_id]=obs("carried")
+        after["stock"]["locations"]["carried"]["gear"]["independent_record_count"]=obs(2)
+        after["stock"]["locations"]["storehouse"]["gear"]["independent_record_count"]=obs(0)
+        links=links_template(before,after)
+        links["confirmed_links"]=[{"before_id":self.b.instance_id,"after_id":self.b.instance_id}]
+        r=compare(before,after,links);row=r["confirmed_links"][0]
+        self.assertEqual(row["location_transition"],{"before":"storehouse","after":"carried","changed":True})
+        self.assertEqual(len(r["unlinked_before"]),1);self.assertEqual(len(r["unlinked_after"]),1)
+        self.assertFalse(r["inventory_modified"])
+
+    def test_conflicting_location_withholds_transition(self):
+        from inventory_capture import links_template, compare
+        before,after=self.pair()
+        after["stock"]["gear_locations"][self.a.instance_id]=obs("storehouse")
+        links=links_template(before,after)
+        links["confirmed_links"]=[{"before_id":self.a.instance_id,"after_id":self.a.instance_id}]
+        self.assertIsNone(compare(before,after,links)["confirmed_links"][0]["location_transition"])
+
+    def test_wrong_revision_and_duplicate_link_rejected(self):
+        from inventory_capture import links_template, compare
+        before,after=self.pair(); links=links_template(before,after)
+        links["before_revision"]+=1
+        with self.assertRaises(InventoryError):compare(before,after,links)
+        links=links_template(before,after)
+        links["confirmed_links"]=[{"before_id":self.a.instance_id,"after_id":self.a.instance_id},
+                                  {"before_id":self.b.instance_id,"after_id":self.a.instance_id}]
+        with self.assertRaises(InventoryError):compare(before,after,links)
+
+    def test_same_id_changed_model_cannot_promote_identity(self):
+        from inventory_capture import links_template, compare
+        before,after=self.pair();after["inventory"]["items"][0]["name"]=obs("different fictional weapon")
+        links=links_template(before,after);links["confirmed_links"]=[{"before_id":self.a.instance_id,"after_id":self.a.instance_id}]
+        row=compare(before,after,links)["confirmed_links"][0]
+        self.assertEqual(row["status"],"conflicting-declared-identity")
+        self.assertEqual(row["changed_fields"],[]);self.assertIsNone(row["location_transition"])
+
+    def test_cli_links_and_comparison(self):
+        from inventory_capture import links_template
+        before,after=self.pair()
+        with TemporaryDirectory() as t:
+            p,q,k=(Path(t)/name for name in ("before.json","after.json","links.json"))
+            p.write_text(json.dumps(before),encoding="utf-8")
+            q.write_text(json.dumps(after),encoding="utf-8")
+            def run(args):return subprocess.run([sys.executable,"onibi.py",*args],capture_output=True,text=True)
+            result=run(["inventory-capture-links-template",str(p),"--after-inventory",str(q)])
+            self.assertEqual(result.returncode,0,result.stderr+result.stdout)
+            self.assertEqual(json.loads(result.stdout),links_template(before,after));k.write_text(result.stdout,encoding="utf-8")
+            result=run(["inventory-capture-diff",str(p),"--after-inventory",str(q),"--capture-links",str(k)])
+            self.assertEqual(result.returncode,0,result.stderr+result.stdout)
+            self.assertEqual(json.loads(result.stdout)["comparison"]["confirmed_links"],[])
