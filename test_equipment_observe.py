@@ -1,0 +1,52 @@
+import json,struct,tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch
+from anchor_observe import AnchorError
+from equipment_observe import run_equipment_preview,parse_models,ROLES,STRIDE
+from test_scaled_record import Backend,BASE
+
+MODELS=[f'{r}|A0{i+1:02X}' for i,r in enumerate(r for r in ROLES if r!='head')]
+class EquipmentBackend(Backend):
+    def __init__(self):
+        super().__init__();self.data[:]=b'\0'*len(self.data)
+        self.fill(512)
+    def fill(self,start):
+        for i,raw in enumerate(MODELS):
+            at=start+i*STRIDE;self.data[at:at+2]=bytes.fromhex(raw.split('|')[1]);struct.pack_into('<H',self.data,at+6,51+i);struct.pack_into('<I',self.data,at+12,1200+100*i)
+
+class EquipmentPreviewTests(unittest.TestCase):
+    def test_reads_unknown_levels_without_user_supplied_values(self):
+        b=EquipmentBackend();r=run_equipment_preview(b,None,MODELS,now=lambda:0)
+        self.assertEqual(r['preview_status'],'candidate-fields-observed');self.assertEqual(r['omitted_roles'],['head']);self.assertEqual([x['level_candidate'] for x in r['candidate_fields']],list(range(51,61)));self.assertEqual([x['weapon_familiarity_candidate'] for x in r['candidate_fields'][:4]],[12,13,14,15]);self.assertTrue(all(x['weapon_familiarity_candidate'] is None for x in r['candidate_fields'][4:]));self.assertFalse(r['live_layout_verified'])
+    def test_missing_model_withheld(self):
+        b=EquipmentBackend();b.data[512+9*STRIDE:512+9*STRIDE+2]=b'\0\0'
+        self.assertEqual(run_equipment_preview(b,None,MODELS,now=lambda:0)['reason'],'no-unique-complete-cohort')
+    def test_duplicate_full_cohorts_withheld(self):
+        b=EquipmentBackend();b.fill(5002)
+        self.assertEqual(run_equipment_preview(b,None,MODELS,now=lambda:0)['reason'],'no-unique-complete-cohort')
+    def test_duplicate_extra_withheld(self):
+        b=EquipmentBackend();a=512+11*STRIDE;b.data[a:a+2]=bytes.fromhex(MODELS[4].split('|')[1]);struct.pack_into('<H',b.data,a+6,56)
+        self.assertEqual(run_equipment_preview(b,None,MODELS,now=lambda:0)['reason'],'ambiguous-extra-model-candidates')
+    def test_incomplete_coverage_withheld(self):
+        self.assertEqual(run_equipment_preview(EquipmentBackend(),None,MODELS,now=lambda:0,budget=4096)['reason'],'scan-incomplete')
+    def test_changed_weapon_value_withheld(self):
+        b=EquipmentBackend();old=b.read_exact
+        def read(h,a,n):
+            if a==BASE+512 and n==16:struct.pack_into('<H',b.data,512+6,99)
+            return old(h,a,n)
+        b.read_exact=read;self.assertEqual(run_equipment_preview(b,None,MODELS,now=lambda:0)['reason'],'candidate-map-or-fields-changed')
+    def test_invalid_declarations(self):
+        for m in (MODELS[:9],MODELS[:-1]+['head|630000000'],MODELS[:-1]+['accessory_2|01A0']):
+            with self.assertRaises(AnchorError):parse_models(m)
+    def test_full_cli_protocol(self):
+        import onibi,diagnostic_session
+        real_session=diagnostic_session.run_session
+        def stop(_):raise KeyboardInterrupt
+        def session(*a,**kw):kw.update(now=lambda:0,sleep=stop,report=lambda _:None);return real_session(*a,**kw)
+        with tempfile.TemporaryDirectory() as tmp:
+            target=Path(tmp)/'equipment-test'
+            args=['diagnostic-session','--measurement','equipment-preview','--offline','--expected-build','a'*64,'--expected-size','1','--session-dir',str(target)]
+            for m in MODELS:args.extend(['--equipment-model',m])
+            with patch.object(onibi,'WinReadOnly',return_value=EquipmentBackend()),patch.object(onibi,'select_game',return_value=7),patch.object(onibi,'fingerprint_file',return_value={'executable_sha256':'a'*64,'executable_size':1}),patch.object(diagnostic_session,'run_session',side_effect=session):self.assertEqual(onibi.main(args),0)
+            manifest=json.loads((target/'session.json').read_text());data=json.loads((target/'result-1.json').read_text());closed=json.loads((target/'closed.json').read_text())
+            self.assertEqual(manifest['measurement'],'equipment-preview-header');self.assertEqual(data['status'],'equipment-preview-observation');self.assertEqual(data['session'],manifest['session']);self.assertEqual(data['sequence'],1);self.assertEqual(closed['measurements'],1);self.assertEqual(data['candidate_fields'][0]['level_candidate'],51)
