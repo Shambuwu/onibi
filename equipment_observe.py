@@ -34,6 +34,17 @@ def parse_models(raw):
     if not REQUIRED.issubset(models):raise AnchorError('Missing required equipment declarations')
     return {r:models[r] for r in ROLES if r in models}
 
+def parse_swap(raw, models):
+    """One explicit, distinct alternative, never a discovered arbitrary model."""
+    if raw is None:return None
+    if not isinstance(raw,str) or len(raw.split('|'))!=2:raise AnchorError('Declare one role|alternate-code')
+    role,code=raw.split('|')
+    if role not in models or not re.fullmatch(r'[0-9A-Fa-f]{4}',code):raise AnchorError('Invalid alternate declaration')
+    code=bytes.fromhex(code)
+    if code in models.values() or code[::-1] in models.values():raise AnchorError('Alternative must be distinct and unambiguous')
+    return role,code
+
+
 class Evidence:
     def __init__(self,models,plan):
         self.models=models;self.plan=tuple(plan);self.bases=[r.base for r in plan];self.rows={r:{} for r in models if r in WEAPONS};self.caps=set();self.hits={r:0 for r in self.rows}
@@ -144,7 +155,7 @@ def run_equipment_preview(backend,h,raw_models,*,budget=MAX_BYTES,seconds=MAX_SE
     except (RuntimeError,OSError):first=second=None
     if first is None or second is None or first!=second:result['reason']='candidate-map-or-fields-changed';return result
     result['preview_status']='candidate-fields-observed-partial-scan' if partial else 'candidate-fields-observed';result['candidate_fields']=second
-    if retain is not None:retain(r,{role:a for role,(a,level,raw) in row.items()})
+    if retain is not None:retain(r,row)
     return result
 
 
@@ -153,27 +164,43 @@ class EquipmentPreviewSession:
     a failed refresh or keep candidate addresses beyond this process session.
     """
     MAX_REFRESHES=2 # fixed diagnostic session allows at most three measurements
-    def __init__(self,backend,handle,raw_models):
+    def __init__(self,backend,handle,raw_models,swap=None):
         self.backend=backend;self.handle=handle;self.raw_models=tuple(raw_models);self.models=parse_models(self.raw_models)
-        self._pinned=None;self._first=None;self._refreshes=0
+        self.swap=parse_swap(swap,self.models)
+        self._pinned=None;self._first=None;self._refreshes=0;self._baseline=None
     def _retain(self,r,row):
-        self._pinned=(r,dict(row))
+        self._pinned=(r,{role:a for role,(a,level,raw) in row.items()})
+        self._baseline={role:(level,raw) for role,(a,level,raw) in row.items()}
+    def _plan(self):
+        role,alternate=self.swap
+        return {'role':role,'original_code':self.models[role].hex().upper(),'alternate_code':alternate.hex().upper()}
     def measure(self,*,progress=None,now=time.monotonic):
         if self._first is None:
             self._first=run_equipment_preview(self.backend,self.handle,self.raw_models,progress=progress,now=now,retain=self._retain)
             self._first['measurement_kind']='bounded-discovery'
+            if self.swap:
+                self._first.update(transition_plan=self._plan(),transition_phase='baseline')
+                scan=self._first['scan']
+                if not scan['coverage_complete'] or not scan['eligible_map_stable']:
+                    self._pinned=None;self._first.update(preview_status='withheld',candidate_fields=[],reason='transition-requires-stable-complete-baseline')
             return self._first
         self._refreshes+=1
         result={k:v for k,v in self._first.items() if k not in ('scan','preview_status','candidate_fields','reason','measurement_kind')}
         result.update(measurement_kind='pinned-cohort-refresh',discovery_scan=self._first['scan'],scan=None,refresh_read_bytes=0,preview_status='withheld',candidate_fields=[],global_uniqueness_verified=False)
         result['coverage_caveat']='Retained model cohort from initial discovery only; no new search, global uniqueness, equipped slot or inventory completeness established.'
+        expected=dict(self.models)
+        if self.swap:
+            role,alternate=self.swap
+            if self._refreshes==1:expected[role]=alternate
+            result.update(transition_phase='alternate' if self._refreshes==1 else 'restored',
+                          declared_models=[{'role':k,'code':v.hex().upper()} for k,v in expected.items()])
         if self._pinned is None or self._refreshes>self.MAX_REFRESHES:
             self._pinned=None;result['reason']='no-valid-pinned-cohort';return result
         r,row=self._pinned;backend=self.backend;h=self.handle
         def read_fields():
             if backend.region_at(h,r.base)!=r:raise AnchorError('Pinned region changed')
             values=[]
-            for role,code in self.models.items():
+            for role,code in expected.items():
                 a=row[role]
                 if not r.base<=a or a+16>r.base+r.size:raise AnchorError('Pinned header out of bounds')
                 data=backend.read_exact(h,a,16)
@@ -187,6 +214,11 @@ class EquipmentPreviewSession:
         try:
             a=read_fields();b=read_fields()
             if a!=b:raise AnchorError('Pinned fields changed during recheck')
+            if self.swap:
+                target,_=self.swap
+                for role,code,level,raw in b:
+                    if (role!=target or self._refreshes==2) and (level,raw)!=self._baseline[role]:
+                        raise AnchorError('Unchanged or restored fields differ from baseline')
         except (RuntimeError,OSError):
             self._pinned=None;result['reason']='pinned-map-model-or-fields-changed';return result
         result['preview_status']='candidate-fields-observed-pinned-refresh'
