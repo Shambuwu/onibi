@@ -76,6 +76,17 @@ class BriefTests(unittest.TestCase):
         self.assertEqual(r["attribute_minima"][0]["points_short"],4)
         self.assertIn("requirements-unknown",[x["code"] for x in r["priorities"]])
 
+    def test_capacity_relief_in_brief_and_local_cards(self):
+        from companion_data import capacity_option_cards
+        r=self.brief()
+        row=next(x for x in r["capacity_review"] if x["pool"]=="onmyo")
+        self.assertEqual(row["single_line_relief"]["options"][0]["after_count"],2)
+        cards=capacity_option_cards(r)
+        self.assertEqual(len(cards),1)
+        self.assertIn("example-talisman 3 → 2; 1 capacity remaining",cards[0].detail)
+        self.assertIn("Allowed count unverified",cards[0].detail)
+        self.assertEqual(capacity_option_cards(self.brief(snapshot=replace(self.snap,coverage=Coverage.PARTIAL))),[])
+
     def test_manual_cli_all_matching_files(self):
         stamp=replace(self.snap.before,source=Source.MANUAL)
         snap=replace(self.snap,before=stamp,after=stamp)
