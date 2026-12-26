@@ -5,9 +5,10 @@ import subprocess
 import sys
 
 def main():
-    for command,fixture in (("companion-self-test","synthetic-native-window"),
-                            ("companion-capture-self-test","manual-capture-native-window")):
-        result = subprocess.run([str(Path(sys.argv[1]).resolve()), command],
+    for args,fixture in ((["companion-self-test"],"synthetic-native-window"),
+                         (["companion-capture-self-test"],"manual-capture-native-window"),
+                         (["companion-capture-self-test","--capture-bundle"],"manual-capture-bundle-native-window")):
+        result = subprocess.run([str(Path(sys.argv[1]).resolve()), *args],
                                 capture_output=True, text=True, timeout=20)
         if result.returncode:
             raise RuntimeError(f"Native companion failed: {result.stdout} {result.stderr}")
