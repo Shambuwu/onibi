@@ -112,6 +112,34 @@ class InventoryEvidenceTests(unittest.TestCase):
         b.read_exact=read;r=run_record_lattice(b,None,I,now=lambda:0,inventory_evidence=True)
         self.assertEqual(r['evidence_status'],'withheld');self.assertIn('stale-candidates',r['withheld_reasons']);self.assertIsNone(r['lattice_groups'])
 
+    def test_shared_plan_does_not_scan_new_region_or_claim_complete_map(self):
+        b=InventoryEvidenceBackend()
+        b.map[1]=Region(BASE+8192,4096,0x1000,0x04,0x20000)
+        for i,sample in enumerate(I):b.put(8192+128+i*144,sample,sample.familiarity*100)
+        old=b.regions;calls=0
+        def regions(h):
+            nonlocal calls
+            calls+=1
+            return iter([b.map[0]]) if calls==1 else old(h)
+        b.regions=regions
+        r=run_record_lattice(b,None,I,now=lambda:0,inventory_evidence=True)
+        self.assertEqual(calls,2);self.assertEqual(r['scan']['eligible_regions'],1)
+        self.assertEqual(r['scan']['final_map_added_or_changed_regions'],1)
+        self.assertEqual(r['evidence_status'],'withheld');self.assertIsNone(r['lattice_groups'])
+        self.assertEqual([x['unaccounted_hits'] for x in r['candidate_counts']],[0]*4)
+        self.assertTrue(all(a+n<=BASE+8192 for a,n in b.reads))
+
+    def test_candidate_accounting_mismatch_withholds_complete_map(self):
+        old=Evidence.collect
+        def collect(self,*a,**kw):
+            old(self,*a,**kw);self.hits[0]+=1
+        with patch.object(Evidence,'collect',collect):
+            r=run_record_lattice(InventoryEvidenceBackend(),None,I,now=lambda:0,inventory_evidence=True)
+        self.assertEqual(r['evidence_status'],'withheld')
+        self.assertIn('candidate-accounting-mismatch',r['withheld_reasons'])
+        self.assertIsNone(r['lattice_groups']);self.assertIsNone(r['partial_positive_cohorts'])
+        self.assertGreater(r['candidate_counts'][0]['unaccounted_hits'],0)
+
     def changed_region_backend(self,size=64):
         b=InventoryEvidenceBackend()
         extra=Region(BASE+12288,size,0x1000,0x04,0x20000);b.map.append(extra)
