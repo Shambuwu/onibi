@@ -11,8 +11,9 @@ import re
 from inventory import CaptureStamp, InventoryError, Source, _id, _text
 from inventory_catalogue import canonical, reverse, CodeOrder, MAX_CATALOGUE_ENTRIES
 from manual_inventory import _object, _enum, _observation, parse_json_bytes, read_json_file_bytes
+from display_value import describe_display_value
 
-SCHEMA_VERSION=1
+SCHEMA_VERSION=2
 MAX_ROWS=20000
 
 
@@ -100,7 +101,7 @@ def template(snapshot):
 def audit(snapshot,catalogue,sidecar):
     if not isinstance(catalogue,EffectCatalogue):raise InventoryError("Explicit effect catalogue required")
     d=_object(sidecar,("effect_schema_version","source","session","character","revision","build_sha256","rows"))
-    if type(d["effect_schema_version"]) is not int or d["effect_schema_version"]!=SCHEMA_VERSION or d["source"]!="manual":raise InventoryError("Invalid effect schema")
+    if type(d["effect_schema_version"]) is not int or d["effect_schema_version"] not in (1,SCHEMA_VERSION) or d["source"]!="manual":raise InventoryError("Invalid effect schema")
     stamp=CaptureStamp(Source.MANUAL,d["session"],d["character"],d["revision"],d["build_sha256"])
     if stamp!=snapshot.before or stamp!=snapshot.after:raise InventoryError("Effect observation does not match inventory revision")
     if type(d["rows"]) is not dict:raise InventoryError("Invalid effect rows")
@@ -109,6 +110,10 @@ def audit(snapshot,catalogue,sidecar):
         v=_object(value,("name","display_value","code","order"))
         name=text(v["name"]);display=v["display_value"]
         if display is not None:text(display)
+        if v["code"] is None or v["order"] is None:
+            if d["effect_schema_version"]!=SCHEMA_VERSION or v["code"] is not None or v["order"] is not None:
+                raise InventoryError("Display-only observation requires both code and order unknown")
+            return name,display,None,None
         code=canonical(v["code"]);order=_enum(CodeOrder,v["order"],"effect code orientation")
         return name,display,code,order
     for instance,rows in d["rows"].items():
@@ -133,19 +138,23 @@ def audit(snapshot,catalogue,sidecar):
             if len(rows)>=MAX_ROWS:raise InventoryError("Effect output budget exceeded")
             o=registered.get((item.instance_id,n))
             row={"instance_id":item.instance_id,"effect_index":n,"display_text":line,"status":"code-unknown",
-                 "live_verified":False,"value_verified":False,"cap_units_verified":False}
+                 "live_verified":False,"value_verified":False,"cap_units_verified":False,
+                 "display_observed":False,"structured_display_value":None}
             if o is not None:
                 row["observation_state"]=o.state.value
             if o is not None and o.known:
-                name,display,code,order=o.value;lookup=catalogue.lookup(code,order)
-                row.update(declared_name=name,declared_display_value=display,lookup=lookup,
-                           matching_name_count=sum(c["name"]==name for c in lookup["candidates"]),
+                name,display,code,order=o.value
+                row.update(declared_name=name,declared_display_value=display,display_observed=True,
+                           structured_display_value=describe_display_value(display),
                            catalogue_name_group_size=catalogue.name_counts[name])
-                if lookup["status"].startswith("ambiguous"):row["status"]="ambiguous-lookup"
-                elif not lookup["candidates"]:row["status"]="code-unresolved"
-                elif row["matching_name_count"]==1:row["status"]="catalogue-name-consistent"
-                else:row["status"]="catalogue-name-conflict"
+                if code is not None:
+                    lookup=catalogue.lookup(code,order)
+                    row.update(lookup=lookup,matching_name_count=sum(c["name"]==name for c in lookup["candidates"]))
+                    if lookup["status"].startswith("ambiguous"):row["status"]="ambiguous-lookup"
+                    elif not lookup["candidates"]:row["status"]="code-unresolved"
+                    elif row["matching_name_count"]==1:row["status"]="catalogue-name-consistent"
+                    else:row["status"]="catalogue-name-conflict"
             counts[row["status"]]+=1;rows.append(row)
     return {"status":"manual-effect-catalogue-audit","catalogue":catalogue.report(),"coverage":snapshot.coverage.value,
             "row_counts":dict(sorted(counts.items())),"unknown_effect_items":unknown_items,"rows":rows,
-            "inventory_modified":False,"live_verified":False,"scope":"Manual item and row-bound metadata comparison; no cap or value inference, live mapping, rating, ownership or effect activation."}
+            "inventory_modified":False,"live_verified":False,"scope":"Manual item and row-bound metadata comparison, lossless display text interpretation only; no cap/unit/internal value inference, live mapping, rating, ownership or effect activation."}
