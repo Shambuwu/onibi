@@ -2,6 +2,14 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.71 — Declared skill routes in the local companion
+
+    Onibi.exe skill-template manual.json
+    Onibi.exe skill-check manual.json --skills skills.json
+    Onibi.exe companion-capture manual.json --skills skills.json
+
+The optional skill plan uses the existing manual schema: declared learned states, prerequisites, external unlock gates, point costs and per-tree balances. The local companion displays one confirmed-by-declarations route to the chosen target, individual unlock steps, per-tree points spent/remaining, and reported command conflicts or unknown eligibility. It does not claim a cheapest route, verify real unlocks, or change skill assignments. See the skill-plan schema below. Exact same capture identity/revision is required; incomplete/inconsistent inventory withholds advice, invalid or changed-without-revision plans clear the visible cards. The same optional flag works with a complete matching capture bundle. No game read or native in-game UI changes.
+
 ## v0.1.70 — Forge reserve choices in the local companion
 
     Onibi.exe forge-template manual.json --recipe demo-recipe --variant a
