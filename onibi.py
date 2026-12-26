@@ -16,7 +16,7 @@ from typing import Iterator
 from inventory import InventoryError, synthetic_demo
 from gear_compare import compare_swap,compare_demo
 from inventory import Slot
-from gear_rules import analyze_gear, gear_demo, Group, GroupKind
+from gear_rules import analyze_gear, gear_demo, Group, GroupKind, declared_set_context
 from gear_planner import plan_set, planner_demo
 from multi_planner import plan_multi, multi_demo, parse_goal
 from character_profile import profile_template, read_profile_file, synthetic_profile_demo
@@ -34,7 +34,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.73"
+VERSION = "0.1.74"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -750,6 +750,8 @@ def main(argv=None) -> int:
     p.add_argument("--set-kind", choices=[k.value for k in GroupKind])
     p.add_argument("--set-id")
     p.add_argument("--pieces", type=int)
+    p.add_argument("--set-tier",action="append",help="Declared kind|id|required threshold, repeat for gear-check or gear-compare")
+    p.add_argument("--set-reducer",action="append",help="Explicit instance_id|true or false; gear-check, gear-compare or gear-plan")
     p.add_argument("--goal", action="append", help="Ordered group kind|id|required pieces, repeat for gear-plan-multi")
     p.add_argument("--fingerprint", action="store_true", help="For probe only: SHA-256 executable identity, no file content or path output")
     args = p.parse_args(argv)
@@ -803,6 +805,12 @@ def main(argv=None) -> int:
         p.error("--session-dir is required for a diagnostic-session or familiarity-session")
     if (args.command=="gear-plan-multi") != (args.goal is not None):
         p.error("Repeat --goal for gear-plan-multi only")
+    if args.set_tier is not None and args.command not in ("gear-check","gear-compare"):
+        p.error("--set-tier requires gear-check or gear-compare")
+    if args.set_reducer is not None and args.command not in ("gear-check","gear-compare","gear-plan","gear-plan-multi"):
+        p.error("--set-reducer requires gear-check, gear-compare, gear-plan or gear-plan-multi")
+    if args.command=="gear-compare" and args.set_reducer is not None and args.set_tier is None:
+        p.error("--set-reducer requires at least one --set-tier for gear-compare")
     anchor_args=(args.expected_build,args.expected_size,args.anchor_name,args.anchor_level,args.anchor_familiarity,
                  args.anchor_base_attack,args.anchor_break,args.anchor_block)
     if args.command=="_full_fixture":
@@ -1354,12 +1362,14 @@ def main(argv=None) -> int:
                 return 0
             if args.command == "gear-plan-multi":
                 profile=read_profile_file(Path(args.profile)) if args.profile is not None else None
-                plan=plan_multi(snapshot,tuple(parse_goal(g) for g in args.goal),profile=profile)
+                _,confirmations=declared_set_context(snapshot,raw_reducers=args.set_reducer or ())
+                plan=plan_multi(snapshot,tuple(parse_goal(g) for g in args.goal),confirmations=confirmations,profile=profile)
                 print(json.dumps({"version":VERSION,"status":"manual-multi-gear-plan","live_verified":False,"read_bytes":0,"plan":plan}))
                 return 0
             if args.command == "gear-plan":
                 profile = read_profile_file(Path(args.profile)) if args.profile is not None else None
-                plan = plan_set(snapshot, Group(GroupKind(args.set_kind), args.set_id), args.pieces, profile=profile)
+                _,confirmations=declared_set_context(snapshot,raw_reducers=args.set_reducer or ())
+                plan = plan_set(snapshot, Group(GroupKind(args.set_kind), args.set_id), args.pieces, confirmations=confirmations, profile=profile)
                 print(json.dumps({"version": VERSION, "status": "manual-gear-plan",
                                   "live_verified": False, "read_bytes": 0, "plan": plan}))
                 return 0
@@ -1367,7 +1377,8 @@ def main(argv=None) -> int:
                 from manual_inventory import read_json_document
                 profile=read_profile_file(Path(args.profile)) if args.profile else None
                 display_args = {"display_document":read_json_document(Path(args.item_display))} if args.item_display is not None else {}
-                review=compare_swap(snapshot,*comparison,profile=profile,**display_args)
+                tiers,confirmations=declared_set_context(snapshot,args.set_tier or (),args.set_reducer or ())
+                review=compare_swap(snapshot,*comparison,profile=profile,tiers=tiers,confirmations=confirmations,**display_args)
                 print(json.dumps({"version":VERSION,"status":"manual-gear-compare","live_verified":False,"read_bytes":0,"comparison":review}))
                 return 0
             if args.command in ("effect-catalogue-audit","effect-code-template"):
@@ -1388,9 +1399,10 @@ def main(argv=None) -> int:
                 return 0
             if args.command == "gear-check":
                 profile = read_profile_file(Path(args.profile)) if args.profile is not None else None
+                tiers,confirmations=declared_set_context(snapshot,args.set_tier or (),args.set_reducer or ())
                 print(json.dumps({"version": VERSION, "status": "manual-gear-check",
                                   "live_verified": False, "read_bytes": 0,
-                                  "gear": analyze_gear(snapshot, profile=profile)}))
+                                  "gear": analyze_gear(snapshot, profile=profile, tiers=tiers, confirmations=confirmations)}))
                 return 0
             print(json.dumps({"version": VERSION, "status": "manual-import",
                               "live_verified": False, "read_bytes": 0,
