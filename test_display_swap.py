@@ -60,6 +60,25 @@ class DisplaySwapTests(unittest.TestCase):
         self.assertTrue(all(x["display_delta"] is None for x in out["numeric_fields"]))
         self.assertEqual(out["scaling_labels"][1]["status"],"context-unconfirmed")
 
+    def test_unbound_display_never_enables_contextual_pair(self):
+        for left,right in (("equipped","comparison-unbound"),
+                           ("comparison-unbound","comparison-candidate"),
+                           ("comparison-unbound","comparison-unbound")):
+            d=self.evidence()
+            d["items"][self.old.instance_id]["display_context"]=O(left).to_dict()
+            d["items"][self.new.instance_id]["display_context"]=O(right).to_dict()
+            out=compare_swap(self.snap,self.slot,self.candidate,display_document=d)["display_evidence"]
+            self.assertEqual(out["status"],"context-unconfirmed")
+            nums={x["field"]:x for x in out["numeric_fields"]}
+            self.assertEqual(nums["base_attack"]["before"],O(300).to_dict())
+            self.assertEqual(nums["base_attack"]["after"],O(320).to_dict())
+            self.assertTrue(all(x["display_delta"] is None for x in out["numeric_fields"]))
+            self.assertEqual(nums["base_attack"]["status"],"context-unconfirmed")
+            self.assertTrue(all(x["status"]=="context-unconfirmed" for x in out["scaling_labels"]
+                                if x["before"]["state"]==x["after"]["state"]=="observed"))
+            self.assertFalse(out["comparison_target_verified"])
+            self.assertIsNone(out["recommendation"])
+
     def test_empty_slot_has_no_current_value_or_delta(self):
         out=compare_swap(self.snap,Slot.MELEE_2,self.candidate,display_document=self.evidence())["display_evidence"]
         self.assertEqual(out["status"],"no-current-item")
