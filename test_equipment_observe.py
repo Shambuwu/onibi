@@ -35,6 +35,19 @@ class EquipmentPreviewTests(unittest.TestCase):
             if a==BASE+512 and n==16:struct.pack_into('<H',b.data,512+6,99)
             return old(h,a,n)
         b.read_exact=read;self.assertEqual(run_equipment_preview(b,None,MODELS,now=lambda:0)['reason'],'candidate-map-or-fields-changed')
+    def test_unaccounted_candidate_blocks_even_single_known_cohort(self):
+        from equipment_observe import Evidence
+        old=Evidence.collect
+        def collect(self,*a,**kw):
+            old(self,*a,**kw)
+            self.hits['melee_1']+=1
+        with patch.object(Evidence,'collect',collect):
+            r=run_equipment_preview(EquipmentBackend(),None,MODELS,now=lambda:0)
+        self.assertEqual(r['preview_status'],'withheld')
+        self.assertEqual(r['reason'],'candidate-accounting-mismatch')
+        self.assertEqual(r['candidate_fields'],[])
+        self.assertGreater(r['weapon_candidate_counts'][0]['unaccounted_hits'],0)
+
     def test_invalid_declarations(self):
         for m in (MODELS[:9],MODELS[:-1]+['head|630000000'],MODELS[:-1]+['accessory_2|01A0']):
             with self.assertRaises(AnchorError):parse_models(m)

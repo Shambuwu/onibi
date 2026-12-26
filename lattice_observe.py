@@ -128,9 +128,10 @@ def run_record_lattice(backend,handle,samples,*,budget=MAX_BYTES,seconds=MAX_SEC
         from neighbor_observe import validate_codes
         validate_codes(samples,neighbor_codes)
     plan=tuple(r for r in checked_map(backend,handle) if eligible(r));e=Evidence(samples,plan,inventory_evidence=inventory_evidence)
-    scan=scan_pass(backend,handle,e.collect,16,budget=budget,seconds=seconds,now=now,progress=progress)
+    scan=scan_pass(backend,handle,e.collect,16,plan=plan,budget=budget,seconds=seconds,now=now,progress=progress)
     verified=None;stale=None;recheck_changed=False
-    if scan['stop'] not in ('read-failed','partial-read','region-query-failed'):
+    accounting_mismatch=any(not cap and hits!=len(rows) for cap,hits,rows in zip(e.caps,e.hits,e.candidates))
+    if not accounting_mismatch and scan['stop'] not in ('read-failed','partial-read','region-query-failed'):
         try:
             verified,stale=e.verify(backend,handle)
             if inventory_evidence:
@@ -141,9 +142,10 @@ def run_record_lattice(backend,handle,samples,*,budget=MAX_BYTES,seconds=MAX_SEC
     out={'status':'record-neighbor-observation' if neighbor_codes is not None else 'record-lattice-observation','scan':scan,'inventory':'unverified','live_layout_verified':False,
         'scope':'Known catalogue-order hundredths headers only. Co-location and lattice alignment are hypotheses, not proof of consecutive records or ownership.',
         'declared_samples':[{'anchor':LABELS[i],'catalogue_code':s.catalog_code.upper(),'level':s.level,'familiarity':s.familiarity} for i,s in enumerate(samples)],
-        'candidate_counts':[{'anchor':LABELS[i],'header_hits_lower':e.hits[i],'cap_hit':e.caps[i],'rechecked':len(verified[i]) if verified is not None else None,'stale':stale[i] if stale is not None else None} for i in range(len(samples))],
+        'candidate_counts':[{'anchor':LABELS[i],'header_hits_lower':e.hits[i],'cap_hit':e.caps[i],'retained_candidates':len(e.candidates[i]),'unaccounted_hits':None if e.caps[i] else e.hits[i]-len(e.candidates[i]),'rechecked':len(verified[i]) if verified is not None else None,'stale':stale[i] if stale is not None else None} for i in range(len(samples))],
         'max_cohort_span_bytes':MAX_COHORT_SPAN,'lattice_groups':summarize_lattice(verified,len(samples)) if verified is not None else None}
 
+    if accounting_mismatch:out['candidate_accounting']='withheld-unaccounted-hits'
     if inventory_evidence:
         out['status']='record-inventory-observation'
         out['scope']='Two declared equipped controls and two declared unequipped weapon samples. Exact distinct candidate tuples may co-locate, but copies, ownership, active slots, stride and inventory completeness remain unverified.'
@@ -154,8 +156,9 @@ def run_record_lattice(backend,handle,samples,*,budget=MAX_BYTES,seconds=MAX_SEC
         reasons=[]
         if not scan['coverage_complete'] or not scan['eligible_map_stable']:reasons.append('incomplete-or-unstable-map')
         if any(e.caps):reasons.append('candidate-cap-hit')
-        if verified is None:reasons.append('recheck-failed')
-        elif any(stale):reasons.append('stale-candidates')
+        if accounting_mismatch:reasons.append('candidate-accounting-mismatch')
+        if verified is None and not accounting_mismatch:reasons.append('recheck-failed')
+        elif stale is not None and any(stale):reasons.append('stale-candidates')
         if recheck_changed:reasons.append('candidate-recheck-changed')
         out['evidence_status']='withheld' if reasons else 'complete-observed-map'
         out['withheld_reasons']=reasons
