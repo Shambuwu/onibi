@@ -34,12 +34,15 @@ def full_groups(verified,stride):
     return [(region,members) for (region,_),members in groups.items() if {i for i,a in members}==set(range(4))]
 
 
-def probe_neighbors(backend,h,e,verified,codes):
+def probe_neighbors(backend,h,e,verified,codes,*,blocked=None):
     allowed=set(validate_codes(e.samples,codes));result=[]
     for stride in STRIDES:
         row={'spacing_hypothesis_bytes':stride,'status':'withheld','candidate_fields':[],'positions_checked':0,'positions_outside_region':0}
         result.append(row)
         if any(e.caps):row['reason']='anchor-cap-hit';continue
+        if blocked:
+            row['reason'] = blocked
+            continue
         groups=full_groups(verified,stride);row['full_cohorts']=len(groups)
         if len(groups)!=1:row['reason']='no-unique-full-cohort';continue
         r,members=groups[0]
