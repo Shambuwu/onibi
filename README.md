@@ -2,6 +2,12 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.67 — displayed gear fields across explicit linked captures
+
+    Onibi.exe inventory-capture-diff before.json --after-inventory after.json --capture-links links.json --item-display before-display.json --after-item-display after-display.json
+
+Supply both exact-revision display sidecars or neither. Both are validated against their underlying manual inventory and their exact canonical fingerprints are reported. Only explicitly linked instances with matching known name/kind metadata are compared; unlinked or conflicting identities never produce stat differences. Display contexts must agree and be equipped or inventory for limited differences; comparison-candidate context remains unconfirmed across revisions, total Attack and Defense are never subtracted, and scaling labels are literal only. Missing, inconsistent, not-displayed and zero stay distinct. No predictions, rating, ownership or game reads. Existing capture comparison without sidecars is unchanged.
+
 ## v0.1.66 — display evidence in the local capture companion
 
     Onibi.exe companion-capture manual.json --item-display item-display.json --compare-slot melee_1 --candidate-id example
