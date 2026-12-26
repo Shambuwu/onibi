@@ -50,3 +50,27 @@ class EquipmentPreviewTests(unittest.TestCase):
             with patch.object(onibi,'WinReadOnly',return_value=EquipmentBackend()),patch.object(onibi,'select_game',return_value=7),patch.object(onibi,'fingerprint_file',return_value={'executable_sha256':'a'*64,'executable_size':1}),patch.object(diagnostic_session,'run_session',side_effect=session):self.assertEqual(onibi.main(args),0)
             manifest=json.loads((target/'session.json').read_text());data=json.loads((target/'result-1.json').read_text());closed=json.loads((target/'closed.json').read_text())
             self.assertEqual(manifest['measurement'],'equipment-preview-header');self.assertEqual(data['status'],'equipment-preview-observation');self.assertEqual(data['session'],manifest['session']);self.assertEqual(data['sequence'],1);self.assertEqual(closed['measurements'],1);self.assertEqual(data['candidate_fields'][0]['level_candidate'],51)
+
+    def test_partial_changed_small_region_stable_candidate_is_provisional(self):
+        b=EquipmentBackend()
+        from anchor_observe import Region
+        extra=Region(BASE+12288,64,0x1000,0x04,0x20000);b.map.append(extra)
+        old=b.region_at
+        def region(h,a):
+            if a==extra.base:return Region(extra.base,64,0x1000,0x02,0x20000)
+            return old(h,a)
+        b.region_at=region
+        r=run_equipment_preview(b,None,MODELS,now=lambda:0)
+        self.assertEqual(r['scan']['stop'],'region-map-changed')
+        self.assertFalse(r['scan']['coverage_complete']);self.assertEqual(r['preview_status'],'candidate-fields-observed-partial-scan');self.assertEqual(len(r['candidate_fields']),10);self.assertEqual(r['candidate_search_scope'],'partial-region-map-changed');self.assertFalse(r['global_uniqueness_verified'])
+    def test_large_changed_region_not_relaxed(self):
+        b=EquipmentBackend()
+        from anchor_observe import Region
+        extra=Region(BASE+12288,32768,0x1000,0x04,0x20000);b.map.append(extra)
+        old=b.region_at
+        def region(h,a):
+            if a==extra.base:return Region(extra.base,32768,0x1000,0x02,0x20000)
+            return old(h,a)
+        b.region_at=region
+        r=run_equipment_preview(b,None,MODELS,now=lambda:0)
+        self.assertEqual(r['reason'],'scan-incomplete');self.assertEqual(r['candidate_fields'],[])
