@@ -11,8 +11,8 @@ from equipment_observe import (ROLES, WEAPONS, parse_models, MAX_LEVEL, MAX_HEAD
 from effect_observe import MAX_ROLES, EFFECT_SLOTS, ROLE_PROBE_BYTES, match_state
 from full_reference_observe import MAX_BYTES
 
-SUPPORTED_VERSIONS={'0.1.45','0.1.46','0.1.47','0.1.48','0.1.49','0.1.50','0.1.51','0.1.52','0.1.53','0.1.54','0.1.55','0.1.56','0.1.57','0.1.58','0.1.59','0.1.60','0.1.61'}
-REFRESH_VERSIONS={'0.1.46','0.1.47','0.1.48','0.1.49','0.1.50','0.1.51','0.1.52','0.1.53','0.1.54','0.1.55','0.1.56','0.1.57','0.1.58','0.1.59','0.1.60','0.1.61'}
+SUPPORTED_VERSIONS={'0.1.45','0.1.46','0.1.47','0.1.48','0.1.49','0.1.50','0.1.51','0.1.52','0.1.53','0.1.54','0.1.55','0.1.56','0.1.57','0.1.58','0.1.59','0.1.60','0.1.61','0.1.62'}
+REFRESH_VERSIONS={'0.1.46','0.1.47','0.1.48','0.1.49','0.1.50','0.1.51','0.1.52','0.1.53','0.1.54','0.1.55','0.1.56','0.1.57','0.1.58','0.1.59','0.1.60','0.1.61','0.1.62'}
 # NTFS file-time and Python wall-clock sampling can differ briefly.
 # Sequence, digest, manifest and explicit refresh limits remain mandatory.
 CLOCK_SKEW_SECONDS=1.0
@@ -27,7 +27,7 @@ def _pairs(items):
         out[key]=value
     return out
 
-def _file(path):
+def _file(path, *, include_digest=False):
     try:before=path.lstat()
     except FileNotFoundError:return None
     if _linked(before) or not stat.S_ISREG(before.st_mode) or not 0<before.st_size<=MAX_RESULT_BYTES:raise ViewError('Invalid session report file')
@@ -41,7 +41,7 @@ def _file(path):
     try:obj=json.loads(data.decode('utf-8'),object_pairs_hook=_pairs)
     except (UnicodeError,json.JSONDecodeError) as exc:raise ViewError('Unavailable or incomplete JSON report') from exc
     if not isinstance(obj,dict):raise ViewError('Invalid report shape')
-    return obj,before.st_mtime
+    return (obj,before.st_mtime,hashlib.sha256(data).hexdigest()) if include_digest else (obj,before.st_mtime)
 
 def parse_labels(raw):
     result={}
@@ -272,7 +272,7 @@ def _validate_report(data,manifest,n,previous=None):
     plan=data.get('transition_plan')
     original_codes=dict(codes)
     if 'transition_plan' in data:
-        if manifest['version'] not in ('0.1.49','0.1.50','0.1.51','0.1.52','0.1.53','0.1.54','0.1.55','0.1.56','0.1.57','0.1.58','0.1.59','0.1.60','0.1.61') or not isinstance(plan,dict) or set(plan)!={'role','original_code','alternate_code'}:raise ViewError('Invalid transition plan')
+        if manifest['version'] not in ('0.1.49','0.1.50','0.1.51','0.1.52','0.1.53','0.1.54','0.1.55','0.1.56','0.1.57','0.1.58','0.1.59','0.1.60','0.1.61','0.1.62') or not isinstance(plan,dict) or set(plan)!={'role','original_code','alternate_code'}:raise ViewError('Invalid transition plan')
         role,original,alternate=(plan[k] for k in ('role','original_code','alternate_code'))
         if not isinstance(role,str) or role not in codes or not all(isinstance(v,str) and re.fullmatch(r'[0-9A-F]{4}',v) for v in (original,alternate)) or original==alternate:raise ViewError('Invalid transition codes')
         expected=alternate if n==2 else original
@@ -328,7 +328,7 @@ def _validate_report(data,manifest,n,previous=None):
 class EquipmentView:
     def __init__(self,path,labels=()):
         self.closed = False
-        self.path=Path(path);self.identity=_key(_directory(self.path));self.labels=parse_labels(labels);self.manifest=None;self.highest=0;self.build=None;self.codes=None;self.plan=None;self.report_digests={}
+        self.path=Path(path);self.identity=_key(_directory(self.path));self.labels=parse_labels(labels);self.manifest=None;self.highest=0;self.build=None;self.codes=None;self.plan=None;self.report_digests={};self.report_raw_digests={}
     def request_refresh(self,now=time.time):
         """Explicit button action: exactly the existing fixed request protocol.
         No automatic request writes, arbitrary parameters or paths.
@@ -373,17 +373,19 @@ class EquipmentView:
         self.manifest, self.started = manifest, started
         present=[]
         for n in range(1,MAX_RUNS+1):
-            obj=_file(self.path/f'result-{n}.json')
+            obj=_file(self.path/f'result-{n}.json',include_digest=True)
             if obj is not None:
                 if n!=len(present)+1:raise ViewError('Result sequence gap')
-                d,mtime=obj
+                d,mtime,raw_digest=obj
                 if mtime + CLOCK_SKEW_SECONDS < (present[-1][1] if present else started):
                     raise ViewError('Invalid measurement time')
                 previous = present[-1][0] if present else None
                 codes,values,build,original_codes,plan,effect_detail=_validate_report(d,manifest,n,previous)
                 digest=hashlib.sha256(json.dumps(d,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode()).hexdigest()
                 if n in self.report_digests and self.report_digests[n]!=(digest,mtime):raise ViewError("Report was replaced")
+                if n in self.report_raw_digests and self.report_raw_digests[n]!=raw_digest:raise ViewError('Report bytes were replaced')
                 self.report_digests[n]=(digest,mtime)
+                self.report_raw_digests[n]=raw_digest
                 if (self.build is not None and build!=self.build) or (self.codes is not None and (original_codes!=self.codes or self.plan!=plan)):raise ViewError('Session declaration changed')
                 if plan is not None and n>1 and d['preview_status']!='withheld':
                     baseline_values=present[0][3]
