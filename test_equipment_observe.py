@@ -127,3 +127,72 @@ class PinnedPreviewTests(unittest.TestCase):
             self.assertEqual(result['measurements'],2)
             first=json.loads((target/'result-1.json').read_text());second=json.loads((target/'result-2.json').read_text())
             self.assertEqual(first['measurement_kind'],'bounded-discovery');self.assertEqual(second['measurement_kind'],'pinned-cohort-refresh');self.assertEqual(second['candidate_fields'][0]['weapon_familiarity_candidate'],18);self.assertEqual(second['refresh_read_bytes'],320);self.assertEqual(len(b.reads),20)
+
+class ControlledSwapTests(unittest.TestCase):
+    def start(self):
+        from equipment_observe import EquipmentPreviewSession
+        b=EquipmentBackend();s=EquipmentPreviewSession(b,None,MODELS,swap='melee_1|BEEF')
+        self.assertEqual(s.measure(now=lambda:0)['transition_phase'],'baseline')
+        return b,s
+
+    def alternate(self,b):
+        b.data[512:514]=bytes.fromhex('BEEF');struct.pack_into('<H',b.data,518,123);struct.pack_into('<I',b.data,524,4999)
+
+    def test_exact_alternate_and_restore(self):
+        b,s=self.start();self.alternate(b);b.reads.clear()
+        alt=s.measure(now=lambda:0);self.assertEqual(alt['preview_status'],'candidate-fields-observed-pinned-refresh')
+        self.assertEqual(alt['transition_phase'],'alternate');self.assertEqual(alt['candidate_fields'][0]['declared_catalogue_code'],'BEEF')
+        self.assertEqual(alt['candidate_fields'][0]['level_candidate'],123);self.assertEqual(alt['candidate_fields'][0]['weapon_familiarity_candidate'],49)
+        self.assertEqual(alt['refresh_read_bytes'],320);self.assertEqual(len(b.reads),20)
+        b.fill(512);b.reads.clear();restored=s.measure(now=lambda:0)
+        self.assertEqual(restored['transition_phase'],'restored');self.assertEqual(restored['candidate_fields'][0]['level_candidate'],51)
+        self.assertEqual(restored['candidate_fields'][0]['declared_catalogue_code'],'A001');self.assertEqual(len(b.reads),20)
+        self.assertFalse(restored['live_layout_verified']);self.assertEqual(restored['inventory'],'unverified')
+
+    def test_no_swap_withheld_and_never_rediscovered(self):
+        b,s=self.start();self.assertEqual(s.measure(now=lambda:0)['preview_status'],'withheld')
+        self.alternate(b);b.reads.clear();self.assertEqual(s.measure(now=lambda:0)['reason'],'no-valid-pinned-cohort');self.assertEqual(b.reads,[])
+
+    def test_other_role_change_withheld(self):
+        b,s=self.start();self.alternate(b);struct.pack_into('<H',b.data,512+136+6,200)
+        result=s.measure(now=lambda:0);self.assertEqual(result['preview_status'],'withheld');self.assertEqual(result['candidate_fields'],[])
+
+    def test_wrong_return_fields_withheld(self):
+        b,s=self.start();self.alternate(b);self.assertTrue(s.measure(now=lambda:0)['candidate_fields'])
+        b.fill(512);struct.pack_into('<I',b.data,524,1201)
+        self.assertEqual(s.measure(now=lambda:0)['preview_status'],'withheld')
+
+    def test_alternate_must_be_predeclared_unique(self):
+        from equipment_observe import EquipmentPreviewSession
+        for raw in ('bad|BEEF','melee_1|A001','melee_1|02A0','head|BEEF','melee_1|unknown'):
+            with self.assertRaises(AnchorError):EquipmentPreviewSession(EquipmentBackend(),None,MODELS,swap=raw)
+
+    def test_incomplete_baseline_cannot_be_used(self):
+        from equipment_observe import EquipmentPreviewSession
+        from anchor_observe import Region
+        b=EquipmentBackend();extra=Region(BASE+12288,64,0x1000,0x04,0x20000);b.map.append(extra);old=b.region_at
+        b.region_at=lambda h,a:Region(extra.base,64,0x1000,0x02,0x20000) if a==extra.base else old(h,a)
+        s=EquipmentPreviewSession(b,None,MODELS,swap='melee_1|BEEF')
+        self.assertEqual(s.measure(now=lambda:0)['reason'],'transition-requires-stable-complete-baseline')
+        b.reads.clear();self.assertEqual(s.measure(now=lambda:0)['reason'],'no-valid-pinned-cohort');self.assertEqual(b.reads,[])
+
+    def test_cli_swap_fixed_refresh_requests(self):
+        import onibi,diagnostic_session
+        from equipment_view import EquipmentView
+        b=EquipmentBackend();clock=[0.0]
+        real=diagnostic_session.run_session
+        with tempfile.TemporaryDirectory() as tmp:
+            target=Path(tmp)/'transition'
+            def sleep(n):
+                clock[0]+=n
+                if clock[0] in (120,240):
+                    if clock[0]==120:self.alternate(b)
+                    else:b.fill(512)
+                    EquipmentView(target).request_refresh()
+            def session(*a,**kw):kw.update(now=lambda:clock[0],sleep=sleep,report=lambda _:None);return real(*a,**kw)
+            args=['diagnostic-session','--measurement','equipment-preview','--offline','--expected-build','a'*64,'--expected-size','1','--session-dir',str(target),'--equipment-swap','melee_1|BEEF']
+            for m in MODELS:args.extend(['--equipment-model',m])
+            with patch.object(onibi,'WinReadOnly',return_value=b),patch.object(onibi,'select_game',return_value=7),patch.object(onibi,'fingerprint_file',return_value={'executable_sha256':'a'*64,'executable_size':1}),patch.object(diagnostic_session,'run_session',side_effect=session):self.assertEqual(onibi.main(args),0)
+            snap=EquipmentView(target).read()
+            self.assertEqual(snap['sequence'],3);self.assertTrue(snap['closed']);self.assertEqual(snap['rows'][0]['code'],'A001')
+            self.assertEqual(json.loads((target/'result-2.json').read_text())['candidate_fields'][0]['declared_catalogue_code'],'BEEF')

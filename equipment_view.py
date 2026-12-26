@@ -8,8 +8,8 @@ import hashlib,json,os,re,stat,time
 from diagnostic_session import _directory,_key,_linked,MAX_RUNS,MAX_RESULT_BYTES,MAX_REQUEST_BYTES,MAX_SESSION_SECONDS,MAX_MEASURE_SECONDS,MIN_INTERVAL_SECONDS
 from equipment_observe import ROLES,WEAPONS,parse_models,MAX_LEVEL
 
-SUPPORTED_VERSIONS={'0.1.45','0.1.46','0.1.47','0.1.48'}
-REFRESH_VERSIONS={'0.1.46','0.1.47','0.1.48'}
+SUPPORTED_VERSIONS={'0.1.45','0.1.46','0.1.47','0.1.48','0.1.49'}
+REFRESH_VERSIONS={'0.1.46','0.1.47','0.1.48','0.1.49'}
 ROLE_LABELS={'melee_1':'Melee I','melee_2':'Melee II','ranged_1':'Ranged I','ranged_2':'Ranged II','head':'Head','torso':'Torso','arms':'Arms','waist':'Waist','legs':'Legs','accessory_1':'Accessory I','accessory_2':'Accessory II'}
 
 class ViewError(ValueError):pass
@@ -44,7 +44,7 @@ def parse_labels(raw):
         code,name=value.split('|',1);code=code.upper()
         if not re.fullmatch(r'[0-9A-F]{4}',code) or code in result or not 1<=len(name)<=80 or any(ord(c)<32 for c in name):raise ViewError('Invalid or duplicate label')
         result[code]=name
-    if len(result)>11:raise ViewError('At most eleven labels')
+    if len(result)>12:raise ViewError('At most twelve labels')
     return result
 
 def _validate_report(data,manifest,n):
@@ -57,11 +57,26 @@ def _validate_report(data,manifest,n):
     except (ValueError,RuntimeError) as exc:raise ViewError('Invalid declared roles') from exc
     if data.get('omitted_roles')!=[r for r in ROLES if r not in models]:raise ViewError('Inconsistent omitted roles')
     codes={r:c.hex().upper() for r,c in models.items()}
+    plan=data.get('transition_plan')
+    original_codes=dict(codes)
+    if plan is not None:
+        if manifest['version']!='0.1.49' or not isinstance(plan,dict) or set(plan)!={'role','original_code','alternate_code'}:raise ViewError('Invalid transition plan')
+        role,original,alternate=(plan[k] for k in ('role','original_code','alternate_code'))
+        if not isinstance(role,str) or role not in codes or not all(isinstance(v,str) and re.fullmatch(r'[0-9A-F]{4}',v) for v in (original,alternate)) or original==alternate:raise ViewError('Invalid transition codes')
+        expected=alternate if n==2 else original
+        if data.get('transition_phase')!=('baseline','alternate','restored')[n-1] or codes[role]!=expected:raise ViewError('Wrong transition phase')
+        original_codes[role]=original
+        from equipment_observe import parse_swap
+        try:
+            baseline=parse_models([f'{r}|{c}' for r,c in original_codes.items()])
+            parse_swap(f'{role}|{alternate}',baseline)
+        except (RuntimeError,ValueError) as exc:raise ViewError('Invalid transition declaration') from exc
+    elif 'transition_phase' in data:raise ViewError('Missing transition plan')
     status=data.get('preview_status');fields=data.get('candidate_fields')
     if status not in ('withheld','candidate-fields-observed','candidate-fields-observed-partial-scan','candidate-fields-observed-pinned-refresh') or not isinstance(fields,list):raise ViewError('Unknown preview status')
     if status=='withheld':
         if fields:raise ViewError('Withheld report contains fields')
-        return codes,{},build
+        return codes,{},build,original_codes,plan
     values={}
     for item in fields:
         if not isinstance(item,dict) or set(item)!={'declared_role','declared_catalogue_code','level_candidate','weapon_familiarity_candidate'}:raise ViewError('Invalid candidate field shape')
@@ -74,11 +89,14 @@ def _validate_report(data,manifest,n):
     else:
         scan=data.get('scan')
         if not isinstance(scan,dict) or scan.get('coverage_complete') is not (status=='candidate-fields-observed'):raise ViewError('Invalid coverage evidence')
-    return codes,values,build
+    if plan is not None:
+        if n==1 and (status!='candidate-fields-observed' or data['scan'].get('eligible_map_stable') is not True):raise ViewError('Unstable transition baseline')
+        if n>1 and status!='candidate-fields-observed-pinned-refresh':raise ViewError('Transition requires pinned refresh')
+    return codes,values,build,original_codes,plan
 
 class EquipmentView:
     def __init__(self,path,labels=()):
-        self.path=Path(path);self.identity=_key(_directory(self.path));self.labels=parse_labels(labels);self.manifest=None;self.highest=0;self.build=None;self.codes=None;self.report_digests={}
+        self.path=Path(path);self.identity=_key(_directory(self.path));self.labels=parse_labels(labels);self.manifest=None;self.highest=0;self.build=None;self.codes=None;self.plan=None;self.report_digests={}
     def request_refresh(self,now=time.time):
         """Explicit button action: exactly the existing fixed request protocol.
         No automatic request writes, arbitrary parameters or paths.
@@ -115,12 +133,15 @@ class EquipmentView:
             obj=_file(self.path/f'result-{n}.json')
             if obj is not None:
                 if n!=len(present)+1:raise ViewError('Result sequence gap')
-                d,mtime=obj;codes,values,build=_validate_report(d,manifest,n)
+                d,mtime=obj;codes,values,build,original_codes,plan=_validate_report(d,manifest,n)
                 digest=hashlib.sha256(json.dumps(d,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode()).hexdigest()
                 if n in self.report_digests and self.report_digests[n]!=digest:raise ViewError("Report was replaced")
                 self.report_digests[n]=digest
-                if (self.build is not None and build!=self.build) or (self.codes is not None and codes!=self.codes):raise ViewError('Session declaration changed')
-                self.codes=codes;self.build=build;present.append((d,mtime,codes,values))
+                if (self.build is not None and build!=self.build) or (self.codes is not None and (original_codes!=self.codes or self.plan!=plan)):raise ViewError('Session declaration changed')
+                if plan is not None and n>1 and d['preview_status']!='withheld':
+                    baseline_values=present[0][3]
+                    if any(values.get(r)!=baseline_values.get(r) for r in original_codes if r!=plan['role'] or n==3) or present[-1][0]['preview_status']=='withheld':raise ViewError('Transition controls differ')
+                self.codes=original_codes;self.plan=plan;self.build=build;present.append((d,mtime,codes,values))
         if len(present)<self.highest:raise ViewError('Report disappeared')
         self.highest=len(present)
         closing=_file(self.path/'closed.json');closed=closing is not None
@@ -137,6 +158,7 @@ class EquipmentView:
             scan=d.get('scan') or d.get('discovery_scan') or {};coverage='Partial discovery' if not scan.get('coverage_complete') else 'Completed observed-map discovery';source='Pinned cohort refresh' if status.endswith('pinned-refresh') else 'Candidate equipment preview'
             banner='LAST CAPTURE • NOT LIVE' if historical else 'CANDIDATE EQUIPMENT • NOT VERIFIED SLOTS'
             detail=f'{source} · {coverage} · known declared models only. Ownership, actual slots and effects are unverified.'
+            if self.plan is not None:detail+=' · Controlled '+d['transition_phase']+' observation (not slot proof).'
             if not historical and now()-mtime>150:banner='OLDER CAPTURE • NOT LIVE'
         if _key(_directory(self.path))!=self.identity:raise ViewError('Folder changed during read')
         n=len(present);can_refresh=False;message='Closed or expired session' if historical else 'No pinned refresh available'
@@ -146,7 +168,11 @@ class EquipmentView:
             else:
                 request_path=self.path/f'request-{n+1}.json'
                 try:request_path.lstat();message='Refresh pending (up to 120-second cooldown)'
-                except FileNotFoundError:can_refresh=True;message='Request next read (120-second minimum interval)'
+                except FileNotFoundError:
+                    can_refresh=True;message='Request next read (120-second minimum interval)'
+                    if self.plan:
+                        target=self.plan['alternate_code'] if n==1 else self.plan['original_code']
+                        message=f"Manually equip {self.labels.get(target,target)} in {ROLE_LABELS[self.plan['role']]} first."
         return {'status':status,'banner':banner,'detail':detail,'sequence':n,'rows':rows,'closed':historical,'can_request_refresh':can_refresh,'refresh_message':message}
 
 
