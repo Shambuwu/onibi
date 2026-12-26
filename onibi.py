@@ -34,7 +34,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.45"
+VERSION = "0.1.46"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -456,16 +456,19 @@ def reference_self_test(backend,full=False,locale=False,scaled=False):
                         closure=run_session(target,lambda:neighbors,VERSION,measurement="record-neighbors-header",now=lambda:0,sleep=stop,report=lambda _:None)
                         manifest=json.loads((target/"session.json").read_text(encoding="utf-8"));aggregate=json.loads((target/"result-1.json").read_text(encoding="utf-8"))
                         if closure!={"status":"user-stopped","measurements":1} or manifest["measurement"]!="record-neighbors-header" or aggregate["status"]!="record-neighbor-observation" or aggregate["session"]!=manifest["session"] or aggregate["sequence"]!=1:raise ProbeError("Neighbor session protocol mismatch")
-                    from equipment_observe import run_equipment_preview,ROLES
+                    from equipment_observe import EquipmentPreviewSession,ROLES
                     models=[f"{r}|A0{i+1:02X}" for i,r in enumerate(r for r in ROLES if r!="head")]
-                    equipment=run_equipment_preview(FixtureBackend(),handle,models)
+                    equipment_session=EquipmentPreviewSession(FixtureBackend(),handle,models)
+                    equipment=equipment_session.measure()
                     if equipment["preview_status"]!="candidate-fields-observed" or [x["level_candidate"] for x in equipment["candidate_fields"]]!=list(range(51,61)) or equipment["omitted_roles"]!=["head"]:raise ProbeError("Equipment preview fixture mismatch")
+                    refreshed=equipment_session.measure()
+                    if refreshed["preview_status"]!="candidate-fields-observed-pinned-refresh" or refreshed["refresh_read_bytes"]!=320 or refreshed["candidate_fields"]!=equipment["candidate_fields"] or refreshed["scan"] is not None:raise ProbeError("Pinned equipment refresh fixture mismatch")
                     with TemporaryDirectory() as temp:
                         target=Path(temp)/"equipment-session"
                         closure=run_session(target,lambda:equipment,VERSION,measurement="equipment-preview-header",now=lambda:0,sleep=stop,report=lambda _:None)
                         manifest=json.loads((target/"session.json").read_text(encoding="utf-8"));aggregate=json.loads((target/"result-1.json").read_text(encoding="utf-8"))
                         if closure!={"status":"user-stopped","measurements":1} or manifest["measurement"]!="equipment-preview-header" or aggregate["status"]!="equipment-preview-observation" or aggregate["session"]!=manifest["session"] or aggregate["sequence"]!=1:raise ProbeError("Equipment preview session protocol mismatch")
-                    return {**result,"status":"pass","fixture":"synthetic-scaled-record-child","topology_fixture":top,"topology_session_protocol_verified":True,"lattice_fixture":lattice,"lattice_session_protocol_verified":True,"neighbor_fixture":neighbors,"neighbor_session_protocol_verified":True,"equipment_fixture":equipment,"equipment_session_protocol_verified":True}
+                    return {**result,"status":"pass","fixture":"synthetic-scaled-record-child","topology_fixture":top,"topology_session_protocol_verified":True,"lattice_fixture":lattice,"lattice_session_protocol_verified":True,"neighbor_fixture":neighbors,"neighbor_session_protocol_verified":True,"equipment_fixture":equipment,"equipment_session_protocol_verified":True,"equipment_refresh_fixture":refreshed}
                 if locale:
                     from locale_key_observe import run_locale_key
                     result=run_locale_key(FixtureBackend(),handle,a,b)

@@ -74,3 +74,56 @@ class EquipmentPreviewTests(unittest.TestCase):
         b.region_at=region
         r=run_equipment_preview(b,None,MODELS,now=lambda:0)
         self.assertEqual(r['reason'],'scan-incomplete');self.assertEqual(r['candidate_fields'],[])
+
+class PinnedPreviewTests(unittest.TestCase):
+    def test_only_exact_cohort_headers_on_refresh(self):
+        from equipment_observe import EquipmentPreviewSession
+        b=EquipmentBackend();s=EquipmentPreviewSession(b,None,MODELS)
+        first=s.measure(now=lambda:0);self.assertEqual(first['measurement_kind'],'bounded-discovery')
+        b.reads.clear();struct.pack_into('<I',b.data,512+12,1555)
+        r=s.measure(now=lambda:0)
+        self.assertEqual(r['preview_status'],'candidate-fields-observed-pinned-refresh');self.assertEqual(r['refresh_read_bytes'],320)
+        self.assertEqual(r['candidate_fields'][0]['weapon_familiarity_candidate'],15);self.assertIsNone(r['scan']);self.assertFalse(r['global_uniqueness_verified'])
+        self.assertEqual(len(b.reads),20);self.assertTrue(all(n==16 for a,n in b.reads));self.assertEqual(set(a for a,n in b.reads),{BASE+512+i*136 for i in range(10)})
+    def test_model_change_stops_permanently_no_rescan(self):
+        from equipment_observe import EquipmentPreviewSession
+        b=EquipmentBackend();s=EquipmentPreviewSession(b,None,MODELS);s.measure(now=lambda:0)
+        b.data[512:514]=b'\x11\x22';b.reads.clear();r=s.measure(now=lambda:0)
+        self.assertEqual(r['reason'],'pinned-map-model-or-fields-changed');self.assertEqual(r['candidate_fields'],[]);self.assertLessEqual(len(b.reads),10)
+        b.fill(512);b.reads.clear();self.assertEqual(s.measure(now=lambda:0)['reason'],'no-valid-pinned-cohort');self.assertEqual(b.reads,[])
+    def test_mapping_change_no_header_reads(self):
+        from equipment_observe import EquipmentPreviewSession
+        from anchor_observe import Region
+        b=EquipmentBackend();s=EquipmentPreviewSession(b,None,MODELS);s.measure(now=lambda:0);b.map[0]=Region(BASE,8192,0x1000,0x02,0x20000);b.reads.clear()
+        r=s.measure(now=lambda:0);self.assertEqual(r['reason'],'pinned-map-model-or-fields-changed');self.assertEqual(b.reads,[])
+    def test_unstable_refresh_withheld(self):
+        from equipment_observe import EquipmentPreviewSession
+        b=EquipmentBackend();s=EquipmentPreviewSession(b,None,MODELS);s.measure(now=lambda:0);old=b.read_exact;visits=0
+        def read(h,a,n):
+            nonlocal visits
+            if a==BASE+512 and n==16:
+                visits+=1;struct.pack_into('<I',b.data,512+12,1200+visits)
+            return old(h,a,n)
+        b.read_exact=read;r=s.measure(now=lambda:0);self.assertEqual(r['preview_status'],'withheld');self.assertEqual(r['candidate_fields'],[])
+    def test_no_discovery_retry_on_initial_failure(self):
+        from equipment_observe import EquipmentPreviewSession
+        b=EquipmentBackend();b.data[512:514]=b'\0\0';s=EquipmentPreviewSession(b,None,MODELS);self.assertEqual(s.measure(now=lambda:0)['preview_status'],'withheld');b.fill(512);b.reads.clear();self.assertEqual(s.measure(now=lambda:0)['reason'],'no-valid-pinned-cohort');self.assertEqual(b.reads,[])
+    def test_limit_two_refreshes(self):
+        from equipment_observe import EquipmentPreviewSession
+        b=EquipmentBackend();s=EquipmentPreviewSession(b,None,MODELS);s.measure(now=lambda:0);s.measure(now=lambda:0);s.measure(now=lambda:0);b.reads.clear();self.assertEqual(s.measure(now=lambda:0)['reason'],'no-valid-pinned-cohort');self.assertEqual(b.reads,[])
+    def test_real_binder_session_request_reuses_cohort(self):
+        import diagnostic_session
+        from full_reference_observe import bind_game_full_reference
+        b=EquipmentBackend();clock=[0.0]
+        with tempfile.TemporaryDirectory() as tmp:
+            target=Path(tmp)/'refresh-test'
+            def sleep(n):
+                clock[0]+=n
+                if clock[0]==120:
+                    manifest=json.loads((target/'session.json').read_text());(target/'request-2.json').write_text(json.dumps({'session':manifest['session'],'operation':'refresh','sequence':2}));struct.pack_into('<I',b.data,512+12,1888);b.reads.clear()
+                if clock[0]>120:raise KeyboardInterrupt
+            with bind_game_full_reference(b,None,None,'a'*64,1,select_game=lambda p:7,fingerprint_file=lambda p:{'executable_sha256':'a'*64,'executable_size':1},preset='equipment-preview',equipment_models=MODELS) as measure:
+                result=diagnostic_session.run_session(target,measure,'test',measurement='equipment-preview-header',now=lambda:clock[0],sleep=sleep,report=lambda _:None)
+            self.assertEqual(result['measurements'],2)
+            first=json.loads((target/'result-1.json').read_text());second=json.loads((target/'result-2.json').read_text())
+            self.assertEqual(first['measurement_kind'],'bounded-discovery');self.assertEqual(second['measurement_kind'],'pinned-cohort-refresh');self.assertEqual(second['candidate_fields'][0]['weapon_familiarity_candidate'],18);self.assertEqual(second['refresh_read_bytes'],320);self.assertEqual(len(b.reads),20)
