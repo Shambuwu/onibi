@@ -2,6 +2,7 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -164,6 +165,82 @@ class CaptureComparisonTests(unittest.TestCase):
         self.assertEqual([x["same_display_model_candidates"] for x in r["unlinked_after"]],[2,2])
         self.assertFalse(r["live_verified"])
 
+    def test_duplicate_review_retains_independent_values_without_pairing(self):
+        from inventory_capture import links_template, compare
+        before,after=self.pair()
+        before["inventory"]["items"][0]["level"]=obs(84)
+        before["inventory"]["items"][1]["level"]=obs(83)
+        before["inventory"]["items"][1]["familiarity"]=obs(0)
+        after["inventory"]["items"][0]["level"]=obs(85)
+        after["inventory"]["items"][1]["level"]=Observation.missing().to_dict()
+        r=compare(before,after,links_template(before,after))
+        review=r["duplicate_model_review"]
+        self.assertEqual(review["group_count"],1)
+        g=review["groups"][0]
+        self.assertEqual(g["status"],"unlinked-duplicate-model")
+        left={x["instance_id"]:x for x in g["before"]}
+        right={x["instance_id"]:x for x in g["after"]}
+        self.assertEqual(left[self.a.instance_id]["observations"]["level"],obs(84))
+        self.assertEqual(left[self.b.instance_id]["observations"]["familiarity"],obs(0))
+        self.assertEqual(right[self.b.instance_id]["observations"]["level"],Observation.missing().to_dict())
+        self.assertEqual(left[self.a.instance_id]["reported_slot_references"],["melee_1"])
+        self.assertEqual(left[self.b.instance_id]["reported_slot_references"],[])
+        self.assertEqual(left[self.b.instance_id]["location"],obs("storehouse"))
+        self.assertEqual(r["confirmed_links"],[])
+        self.assertFalse(review["live_verified"])
+
+    def test_duplicate_review_excludes_linked_and_different_kind(self):
+        from inventory_capture import links_template, compare
+        before,after=self.pair()
+        links=links_template(before,after)
+        links["confirmed_links"]=[{"before_id":self.a.instance_id,"after_id":self.a.instance_id}]
+        self.assertEqual(compare(before,after,links)["duplicate_model_review"]["groups"],[])
+        before["inventory"]["items"][1]["kind"]=obs("head")
+        after["inventory"]["items"][1]["kind"]=obs("head")
+        links=links_template(before,after)
+        self.assertEqual(compare(before,after,links)["duplicate_model_review"]["groups"],[])
+
+    def test_duplicate_review_preserves_conflicting_location(self):
+        from inventory_capture import links_template, compare
+        before,after=self.pair()
+        after["stock"]["gear_locations"][self.a.instance_id]=obs("storehouse")
+        row=next(x for x in compare(before,after,links_template(before,after))["duplicate_model_review"]["groups"][0]["after"] if x["instance_id"]==self.a.instance_id)
+        self.assertEqual(row["location"],obs("storehouse"))
+        self.assertEqual(row["location_status"],"conflicting")
+
+    def test_duplicate_optional_display_descriptors_are_not_deltas(self):
+        from inventory_capture import links_template, compare
+        from manual_inventory import parse_manual_object
+        from item_display_stats import template as display_template
+        before,after=self.pair()
+        da=display_template(parse_manual_object(before["inventory"]))
+        db=display_template(parse_manual_object(after["inventory"]))
+        for document,vals in ((da,(386,382)),(db,(390,382))):
+            for item,v in zip((self.a,self.b),vals):
+                row=document["items"][item.instance_id]
+                row["display_context"]=obs("inventory")
+                row["numbers"]={"base_attack":obs(v),"block":obs(None)}
+        r=compare(before,after,links_template(before,after),before_display=da,after_display=db)
+        g=r["display_evidence"]["duplicate_model_descriptors"][0]
+        self.assertEqual(g["status"],"unlinked-display-descriptors")
+        self.assertEqual({row["instance_id"]:row["numbers"]["base_attack"]["value"] for row in g["before"]},{self.a.instance_id:386,self.b.instance_id:382})
+        self.assertEqual(g["before"][0]["numbers"]["block"],obs(None))
+        self.assertEqual(r["display_evidence"]["rows"],[])
+        self.assertEqual(r["confirmed_links"],[])
+
+    def test_duplicate_large_group_is_linear_rows(self):
+        from inventory_capture import links_template, compare
+        # Exact same model hundreds of times without a quadratic pair list.
+        old=replace(self.snap,items=tuple(replace(self.a,instance_id=f"copy-{i}") for i in range(250)),
+                    equipped=tuple((slot,Observation.observed(None)) for slot in Slot))
+        stamp=replace(old.before,revision=old.before.revision+1)
+        new=replace(old,before=stamp,after=stamp)
+        before,after=template(old),template(new)
+        r=compare(before,after,links_template(before,after))
+        g=r["duplicate_model_review"]["groups"][0]
+        self.assertEqual(len(g["before"])+len(g["after"]),500)
+        self.assertEqual(r["confirmed_links"],[])
+
     def test_explicit_location_move_without_invented_instance(self):
         from inventory_capture import links_template, compare
         before,after=self.pair()
@@ -246,13 +323,14 @@ class CaptureComparisonTests(unittest.TestCase):
             p,q,k=(Path(t)/name for name in ("before.json","after.json","links.json"))
             p.write_text(json.dumps(before),encoding="utf-8")
             q.write_text(json.dumps(after),encoding="utf-8")
-            def run(args):return subprocess.run([sys.executable,"onibi.py",*args],capture_output=True,text=True)
+            def run(args):return subprocess.run(([os.environ["ONIBI_PACKAGED_EXE"]] if os.environ.get("ONIBI_PACKAGED_EXE") else [sys.executable,"onibi.py"])+args,capture_output=True,text=True)
             result=run(["inventory-capture-links-template",str(p),"--after-inventory",str(q)])
             self.assertEqual(result.returncode,0,result.stderr+result.stdout)
             self.assertEqual(json.loads(result.stdout),links_template(before,after));k.write_text(result.stdout,encoding="utf-8")
             result=run(["inventory-capture-diff",str(p),"--after-inventory",str(q),"--capture-links",str(k)])
             self.assertEqual(result.returncode,0,result.stderr+result.stdout)
             self.assertEqual(json.loads(result.stdout)["comparison"]["confirmed_links"],[])
+            self.assertEqual(json.loads(result.stdout)["comparison"]["duplicate_model_review"]["group_count"],1)
             after["inventory"]["items"][0]["level"] = obs(42)
             q.write_text(json.dumps(after),encoding="utf-8")
             result=run(["inventory-capture-diff",str(p),"--after-inventory",str(q),"--capture-links",str(k)])
