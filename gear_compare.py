@@ -29,7 +29,9 @@ def _numeric(old,new):
                      "delta":after.value-before.value if before and before.known and after.known else None})
     return rows
 
-def compare_swap(snapshot,slot,candidate_id,profile=None):
+_NO_DISPLAY = object()
+
+def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_DISPLAY):
     if not isinstance(snapshot,Snapshot) or not isinstance(slot,Slot) or not isinstance(candidate_id,str):
         raise InventoryError("Expected normalized snapshot, explicit slot and owned candidate ID")
     if profile is not None:
@@ -39,6 +41,12 @@ def compare_swap(snapshot,slot,candidate_id,profile=None):
          "numeric_changes":[],"membership_changes":[],"effects":None,"requirements":None,"priorities":[],
          "recommendation":None,"performed":False,"full_legality":"unknown",
          "scope":"Hypothetical single-slot change of declared observations; no damage, agility, set tier or effect activation inferred."}
+    display_audit = None
+    if display_document is not _NO_DISPLAY:
+        from item_display_stats import audit
+        display_audit = audit(snapshot, display_document)
+        out["display_evidence"] = {"status":"withheld","reason":"swap-not-structurally-reviewed",
+                                   "inventory_modified":False,"live_verified":False}
     def stop(issue):
         out["issue"]=issue;return out
     def add(kind,code,text,**data):
@@ -53,12 +61,16 @@ def compare_swap(snapshot,slot,candidate_id,profile=None):
     old=by_id.get(equipped[slot])
     if equipped[slot]==candidate_id:
         out["status"]="unchanged";out["current"]=_item_summary(old);out["candidate"]=_item_summary(candidate)
+        if display_audit is not None:out["display_evidence"]["reason"]="same-item"
         return out
     trial=dict(equipped);trial[slot]=candidate_id
     after=check_configuration(snapshot,trial)
     if after.state!=CheckState.COMPATIBLE:return stop(after.issue)
     out.update(status="declared-swap-review",current=_item_summary(old),candidate=_item_summary(candidate),
                numeric_changes=_numeric(old,candidate))
+    if display_audit is not None:
+        from item_display_stats import _describe_swap_display
+        out["display_evidence"] = _describe_swap_display(display_audit, old.instance_id if old else None, candidate_id)
     # Other slots are identical in the hypothetical change. If swapped
     # memberships are both known, exact change is possible even with unknown
     # unrelated pieces; total counts remain lower/upper bounds.

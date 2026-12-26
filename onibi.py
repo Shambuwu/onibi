@@ -34,7 +34,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.64"
+VERSION = "0.1.65"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -763,8 +763,9 @@ def main(argv=None) -> int:
         p.error("--stock-evidence is required for inventory-stock-audit only")
     if (args.command in ("inventory-diff","inventory-capture-links-template","inventory-capture-diff")) != (args.after_inventory is not None):
         p.error("--after-inventory is required for inventory comparisons only")
-    if (args.command=="item-display-audit") != (args.item_display is not None):
-        p.error("--item-display is required for item-display-audit only")
+    if (args.command=="item-display-audit" and args.item_display is None) or (
+            args.item_display is not None and args.command not in ("item-display-audit", "gear-compare")):
+        p.error("--item-display is required for item-display-audit, optional for gear-compare only")
     if (args.command=="inventory-capture-diff") != (args.capture_links is not None):
         p.error("--capture-links is required for inventory-capture-diff only")
     cat_args=(args.catalogue,args.catalogue_code,args.catalogue_order,args.code_observations)
@@ -1350,8 +1351,10 @@ def main(argv=None) -> int:
                                   "live_verified": False, "read_bytes": 0, "plan": plan}))
                 return 0
             if args.command=="gear-compare":
+                from manual_inventory import read_json_document
                 profile=read_profile_file(Path(args.profile)) if args.profile else None
-                review=compare_swap(snapshot,*comparison,profile=profile)
+                display_args = {"display_document":read_json_document(Path(args.item_display))} if args.item_display is not None else {}
+                review=compare_swap(snapshot,*comparison,profile=profile,**display_args)
                 print(json.dumps({"version":VERSION,"status":"manual-gear-compare","live_verified":False,"read_bytes":0,"comparison":review}))
                 return 0
             if args.command in ("effect-catalogue-audit","effect-code-template"):

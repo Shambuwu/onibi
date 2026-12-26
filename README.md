@@ -2,6 +2,12 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.65 — displayed values in a hypothetical gear comparison
+
+    Onibi.exe gear-compare manual.json --compare-slot melee_1 --candidate-id example --item-display item-display.json
+
+The optional exact-content item display sidecar extends the existing, structurally checked comparison without changing its original advice or gates. Show independently declared displayed values and attribute scaling labels for the current and candidate instances side by side. A limited arithmetic difference is reported for Base Attack, Break, Block, Base Defense, Toughness and the Familiarity maximum only when both values and identity metadata are observed and the contexts explicitly declare equipped/current and comparison candidate. Attack and Defense are not subtracted because the values can depend on the character or target, and scaling labels are never converted or ranked. Unknown or inconsistent values, explicit not-displayed fields, empty slots, wrong context and invalid swap configurations are kept distinct. A label does not prove that the two panels were observed against the same target or profile. No score, predicted damage, item ownership or equip action is inferred. A stale or invalid explicitly supplied sidecar fails closed instead of silently falling back. No game reads, no capture schema change; the command without the option behaves as before.
+
 ## v0.1.64 — explicit displayed equipment statistics
 
     Onibi.exe item-display-template manual.json
