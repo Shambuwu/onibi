@@ -83,7 +83,7 @@ def run_full_reference(backend,handle,a,b,*,budget=MAX_BYTES,seconds=MAX_SECONDS
             "scope":"Bounded ordinary committed data passes, exact known names and literal references only; coverage and stability reported separately; not verified inventory."}
 
 @contextmanager
-def bind_game_full_reference(backend,a,b,expected_sha256,expected_size,*,select_game,fingerprint_file,progress=None,preset="reference",record_a=None,record_b=None,record_c=None,record_d=None):
+def bind_game_full_reference(backend,a,b,expected_sha256,expected_size,*,select_game,fingerprint_file,progress=None,preset="reference",record_a=None,record_b=None,record_c=None,record_d=None,neighbor_codes=None):
     """Pin one read-only process handle for the user-started session."""
     if preset=="reference":
         observe=run_full_reference
@@ -102,15 +102,19 @@ def bind_game_full_reference(backend,a,b,expected_sha256,expected_size,*,select_
         if a is not None or b is not None:raise AnchorError("Topology takes only exact record anchors")
         def observe(backend,handle,a,b,progress=None):
             return run_record_topology(backend,handle,record_a,record_b,progress=(lambda read,total:progress("record-topology",read,total)) if progress else None)
-    elif preset=="record-lattice":
+    elif preset in ("record-lattice","record-neighbors"):
         from lattice_observe import run_record_lattice,validate_samples
         samples=(record_a,record_b,record_c) if record_d is None else (record_a,record_b,record_c,record_d)
         validate_samples(samples)
+        if preset=="record-neighbors":
+            from neighbor_observe import validate_codes
+            validate_codes(samples,neighbor_codes)
+        elif neighbor_codes is not None:raise AnchorError("Neighbor codes require record-neighbors")
         if a is not None or b is not None:raise AnchorError("Lattice takes only exact known record anchors")
         def observe(backend,handle,a,b,progress=None):
-            return run_record_lattice(backend,handle,samples,progress=(lambda read,total:progress("record-lattice",read,total)) if progress else None)
+            return run_record_lattice(backend,handle,samples,progress=(lambda read,total:progress(preset,read,total)) if progress else None,neighbor_codes=neighbor_codes)
     else: raise AnchorError("Unknown fixed measurement preset")
-    if (preset not in ("record-topology","record-lattice") and a.name==b.name) or not isinstance(expected_sha256,str) or not re.fullmatch(r"[a-f0-9]{64}",expected_sha256) or type(expected_size) is not int or expected_size<=0:
+    if (preset not in ("record-topology","record-lattice","record-neighbors") and a.name==b.name) or not isinstance(expected_sha256,str) or not re.fullmatch(r"[a-f0-9]{64}",expected_sha256) or type(expected_size) is not int or expected_size<=0:
         raise AnchorError("Two distinct anchors and exact expected disk fingerprint required")
     pid=select_game(backend.processes())
     with backend.open(pid,query_regions=True) as handle:
