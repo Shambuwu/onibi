@@ -8,8 +8,8 @@ import hashlib,json,os,re,stat,time
 from diagnostic_session import _directory,_key,_linked,MAX_RUNS,MAX_RESULT_BYTES,MAX_REQUEST_BYTES,MAX_SESSION_SECONDS,MAX_MEASURE_SECONDS,MIN_INTERVAL_SECONDS
 from equipment_observe import ROLES,WEAPONS,parse_models,MAX_LEVEL
 
-SUPPORTED_VERSIONS={'0.1.45','0.1.46','0.1.47','0.1.48','0.1.49'}
-REFRESH_VERSIONS={'0.1.46','0.1.47','0.1.48','0.1.49'}
+SUPPORTED_VERSIONS={'0.1.45','0.1.46','0.1.47','0.1.48','0.1.49','0.1.50'}
+REFRESH_VERSIONS={'0.1.46','0.1.47','0.1.48','0.1.49','0.1.50'}
 ROLE_LABELS={'melee_1':'Melee I','melee_2':'Melee II','ranged_1':'Ranged I','ranged_2':'Ranged II','head':'Head','torso':'Torso','arms':'Arms','waist':'Waist','legs':'Legs','accessory_1':'Accessory I','accessory_2':'Accessory II'}
 
 class ViewError(ValueError):pass
@@ -60,7 +60,7 @@ def _validate_report(data,manifest,n):
     plan=data.get('transition_plan')
     original_codes=dict(codes)
     if plan is not None:
-        if manifest['version']!='0.1.49' or not isinstance(plan,dict) or set(plan)!={'role','original_code','alternate_code'}:raise ViewError('Invalid transition plan')
+        if manifest['version'] not in ('0.1.49','0.1.50') or not isinstance(plan,dict) or set(plan)!={'role','original_code','alternate_code'}:raise ViewError('Invalid transition plan')
         role,original,alternate=(plan[k] for k in ('role','original_code','alternate_code'))
         if not isinstance(role,str) or role not in codes or not all(isinstance(v,str) and re.fullmatch(r'[0-9A-F]{4}',v) for v in (original,alternate)) or original==alternate:raise ViewError('Invalid transition codes')
         expected=alternate if n==2 else original
