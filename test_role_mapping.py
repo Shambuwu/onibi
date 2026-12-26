@@ -44,7 +44,7 @@ class RoleMappingTests(unittest.TestCase):
             self.assertNotIn('confirmations', report['binding'])
 
     def test_explicit_supported_version_binding(self):
-        for version in ('0.1.57','0.1.58','0.1.59','0.1.60','0.1.61','0.1.62','0.1.63'):
+        for version in ('0.1.57','0.1.58','0.1.59','0.1.60','0.1.61','0.1.62','0.1.63','0.1.64'):
             context=dict(self.context,preview_version=version)
             document=template(**context)
             for role,row in self.rows.items():

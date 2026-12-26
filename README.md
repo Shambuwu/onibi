@@ -2,6 +2,13 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.64 — explicit displayed equipment statistics
+
+    Onibi.exe item-display-template manual.json
+    Onibi.exe item-display-audit manual.json --item-display item-display.json
+
+Save template output to a new local JSON file. For each declared item instance, independently observe and fill its `display_context` (`equipped`, `inventory`, or `comparison-candidate`), then sparse `numbers` and/or `scaling` entries using the listed field names. Displayed Attack and Base Attack remain separate; Break, Block, Defense, Base Defense, Toughness and the displayed Familiarity maximum can be recorded independently. Scaling labels are preserved as literal display text for each attribute; no numeric formula, ordering or mechanical interpretation is inferred. `observed` with a null value explicitly declares a field not displayed, zero remains zero, and an omitted field remains missing. Actual displayed values require a declared context so the user must distinguish a comparison candidate from the currently equipped value. Do not copy the other item's value into the candidate record. The sidecar binds the exact normalized manual inventory content and revision, including distinct instances with equal display names; changes require a regenerated/reconfirmed sidecar. These are declarations of displayed values only, not a game reader, profile validation, damage estimate, actual ownership, equipped identity or rating. No capture schema change, no game access or new diagnostics. Packaged and installed smoke tests exercise the template and audit entrypoints and reject a stale binding.
+
 ## v0.1.63 — inventory field evidence gaps by item instance
 
 The existing `inventory-capture-audit` reports all declared item-schema fields separately as observed, missing or inconsistent, including set/Grace membership, weight, lock status and effect requirements. Individual unresolved rows retain their declared instance identity even when two displayed items have the same model. Contradictory simultaneous named-set and Grace declarations and effect indices without separately observed display evidence are flagged. An observed null membership, false lock, zero weight, or empty requirement list is not missing. The report does not determine whether every field applies to an item, actual inventory completeness, effect activation or rating readiness. The capture schema, stock consistency gate and existing hypothetical advice remain unchanged; no game reads or new diagnostic scans.
