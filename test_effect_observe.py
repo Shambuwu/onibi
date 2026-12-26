@@ -165,6 +165,69 @@ class EffectEvidenceTests(unittest.TestCase):
             with self.assertRaises(AnchorError):parse_effect_anchors(data,parse_models(MODELS))
         with self.assertRaises(AnchorError):EquipmentPreviewSession(EffectProbeBackend(),None,MODELS,swap="melee_1|BEEF",effect_anchors=ANCHORS)
 
+    def test_between_round_header_drift_invalidates_regular_and_local(self):
+        for local in (False, True):
+            with self.subTest(local=local):
+                backend = self.changed_final_map_backend() if local else EffectProbeBackend()
+                session = EquipmentPreviewSession(backend, None, MODELS, effect_anchors=ANCHORS)
+                original = backend.read_exact
+                words = 0
+
+                def read(handle, address, size):
+                    nonlocal words
+                    if size == 4:
+                        words += 1
+                        # After the first role's two equal headers, before round two.
+                        if words == 8:
+                            backend.data[512 + 3] ^= 1
+                    return original(handle, address, size)
+
+                backend.read_exact = read
+                report = session.measure(now=lambda: 0)
+                effect = report['local_effect_observation' if local else 'effect_observation']
+                self.assertEqual(effect['status'], 'withheld')
+                self.assertEqual(effect['probe_state'], 'interrupted')
+                self.assertEqual(effect['match_state'], 'withheld')
+                self.assertEqual(effect['orientations'], [])
+                self.assertEqual((words, effect['read_bytes']), (28, 240))
+                json.dumps(report)  # internal headers never enter the report
+                backend.reads.clear()
+                again = session.measure(now=lambda: 0)
+                self.assertNotIn('local_effect_observation', again)
+                self.assertEqual(again['effect_observation']['probe_state'], 'not-run')
+                self.assertEqual([n for _, n in backend.reads], [16] * 20)
+
+    def test_both_orientations_retained_without_selection(self):
+        for local in (False, True):
+            with self.subTest(local=local):
+                backend = self.changed_final_map_backend() if local else EffectProbeBackend()
+                for row in (0, 2):
+                    for offset in (48, 60):
+                        start = 512 + row * STRIDE + offset
+                        backend.data[start+24:start+26] = backend.data[start:start+2][::-1]
+                session = EquipmentPreviewSession(backend, None, MODELS, effect_anchors=ANCHORS)
+                report = session.measure(now=lambda: 0)
+                effect = report['local_effect_observation' if local else 'effect_observation']
+                self.assertEqual((effect['probe_state'], effect['match_state']), ('completed', 'ambiguous'))
+                self.assertEqual([o['all_declared_groups_once'] for o in effect['orientations']], [True, True])
+                self.assertNotIn('selected_orientation', effect)
+                self.assertEqual(effect['read_bytes'], 240)
+                self.assertFalse(effect['live_effect_layout_verified'])
+
+    def test_inconclusive_is_neither_positive_nor_absence(self):
+        for local in (False, True):
+            with self.subTest(local=local):
+                backend = self.changed_final_map_backend() if local else EffectProbeBackend()
+                backend.data[512 + 48:512 + 52] = bytes(4)
+                session = EquipmentPreviewSession(backend, None, MODELS, effect_anchors=ANCHORS)
+                report = session.measure(now=lambda: 0)
+                effect = report['local_effect_observation' if local else 'effect_observation']
+                self.assertEqual(effect['probe_state'], 'completed')
+                self.assertEqual(effect['match_state'], 'inconclusive')
+                self.assertEqual(effect['status'], 'withheld' if local else 'inconclusive')
+                self.assertEqual(len(effect['orientations']), 0 if local else 2)
+                self.assertEqual(report['inventory'], 'unverified')
+
     def test_cli_observation(self):
         import onibi,diagnostic_session
         real=diagnostic_session.run_session
@@ -178,5 +241,16 @@ class EffectEvidenceTests(unittest.TestCase):
             with patch.object(onibi,"WinReadOnly",return_value=EffectProbeBackend()),patch.object(onibi,"select_game",return_value=7),patch.object(onibi,"fingerprint_file",return_value={"executable_sha256":"a"*64,"executable_size":1}),patch.object(diagnostic_session,"run_session",side_effect=session):
                 self.assertEqual(onibi.main(args),0)
             r=json.loads((target/"result-1.json").read_text())
+            self.assertEqual(r["effect_observation"]["probe_state"], "completed")
+            self.assertEqual(r["effect_observation"]["match_state"], "one-orientation")
+            # Exercise the viewer CLI against the actual saved report, without a desktop.
+            def inspect(model):
+                snap = model.read()
+                self.assertIn("supports one hypothesis", snap["detail"])
+                self.assertFalse(snap["can_request_refresh"])
+                return {"status":"closed"}
+            with patch("equipment_view.launch_view", side_effect=inspect) as window, patch("builtins.print"):
+                self.assertEqual(onibi.main(["equipment-view", "--session-dir", str(target)]), 0)
+                window.assert_called_once()
             self.assertTrue(r["effect_observation"]["orientations"][0]["all_declared_groups_once"])
             self.assertEqual(r["status"],"equipment-preview-observation");self.assertFalse(r["live_layout_verified"])

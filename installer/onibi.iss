@@ -1,7 +1,7 @@
 [Setup]
 AppId={{78F12A51-AC22-4E29-A668-C6D9876A2B10}
 AppName=Onibi
-AppVersion=0.1.57
+AppVersion=0.1.58
 AppPublisher=Onibi
 DefaultDirName={localappdata}\Programs\Onibi
 DefaultGroupName=Onibi
@@ -10,7 +10,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\release
-OutputBaseFilename=Onibi-0.1.57-Setup
+OutputBaseFilename=Onibi-0.1.58-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

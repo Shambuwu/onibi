@@ -2,6 +2,12 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.58 — explicit effect observations and fail-closed equipment view
+
+Effect probes compare the already-read full headers internally across both rounds as well as the fixed known effect words. They report whether the probe ran to completion or was interrupted and whether the declared groups support no full hypothesis, one hypothesis, or both (ambiguous). An incomplete match never proves absence and a matching group does not prove actual activation, layout, magnitude or ownership. These statuses appear separately in the viewer. The local-only observation remains one-shot and is never carried into a refresh. Only the selected effect roles are rechecked during that phase; no additional game reads.
+
+The equipment viewer revalidates scan counters and version-specific producer prerequisites, known-candidate accounting, effect group summaries, discovery and candidate identity across refreshes, the immutable session and closure state. Changed and failed final-map checks are distinguished; malformed, replaced, stale, contradictory or out-of-sequence reports cannot enable a request or display invalid candidate fields. Older supported reports without explicit new effect states are conservatively interpreted from their available evidence; new reports require both states. The refresh button still uses only the existing explicit fixed request, never starts a game observation automatically. Synthetic tests include header drift, dual orientation, incomplete matches, malformed reports and stale refresh. No verified live inventory or effect mapping is claimed.
+
 ## v0.1.57 — one explicit offline inventory capture
 
     Onibi.exe inventory-capture-template manual.json
