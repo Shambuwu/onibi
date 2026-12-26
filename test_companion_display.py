@@ -63,6 +63,19 @@ class DisplayCompanionTests(unittest.TestCase):
         self.assertIn("B+ → A; labels only, not ranked", cards["Scaling · Heart"])
         self.assertIn("6 declared numbers",cards["Item display evidence"])
 
+    def test_unbound_card_has_independent_values_without_pair_claim(self):
+        d=json.loads(self.display.read_text())
+        d["items"][self.candidate]["display_context"]=O("comparison-unbound").to_dict()
+        self.display.write_text(json.dumps(d),encoding="utf-8")
+        cards={c.title:c.detail for c in self.model().cards}
+        self.assertIn("role unbound",cards["Swap · Display evidence"])
+        self.assertIn("First: 300; second: 320",cards["Display · Base Attack"])
+        self.assertIn("context unconfirmed",cards["Display · Base Attack"])
+        self.assertNotIn("+20",cards["Display · Base Attack"])
+        self.assertNotIn("→",cards["Display · Base Attack"])
+        self.assertIn("context unconfirmed",cards["Scaling · Heart"])
+        self.assertIn("1 displayed comparison",cards["Unbound comparison cards"])
+
     def test_same_revision_edit_withheld_and_new_revision_restores(self):
         m = self.model()
         d = json.loads(self.display.read_text())
