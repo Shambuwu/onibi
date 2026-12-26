@@ -204,6 +204,13 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                                     next_button.invoke()
                                 if title.cget("text")!=text_label or expected not in detail.cget("text"):
                                     raise CompanionError("Forge reserve card missing")
+                        if model.loadout_path is not None:
+                            for _ in range(len(model.cards)):
+                                if title.cget("text")=="Capacity · onmyo":
+                                    break
+                                next_button.invoke()
+                            if title.cget("text")!="Capacity · onmyo" or "example-talisman 3 → 2; 1 capacity remaining" not in detail.cget("text"):
+                                raise CompanionError("Jutsu capacity option missing")
                         if model.skill_path is not None:
                             for text_label,expected in (("Skills · goal-move","2 declared unlock steps"),
                                                         ("Skill step 1 · route-a","2 points from example-weapon"),
