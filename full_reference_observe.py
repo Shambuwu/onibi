@@ -13,10 +13,14 @@ from reference_observe import ReferenceEvidence,RADIUS
 MAX_BYTES=4*1024**3  # per pass, fits the observed 3.1 GB map
 MAX_SECONDS=80.0      # per pass, cooperative
 
-def scan_pass(backend,handle,collector,overlap,*,budget=MAX_BYTES,seconds=MAX_SECONDS,now=time.monotonic,progress=None):
+def scan_pass(backend,handle,collector,overlap,*,budget=MAX_BYTES,seconds=MAX_SECONDS,now=time.monotonic,progress=None,plan=None):
     if type(budget) is not int or not 1<=budget<=MAX_BYTES or not 0<seconds<=MAX_SECONDS:
         raise AnchorError("Invalid reference pass bounds")
-    start=now();plan=tuple(r for r in checked_map(backend,handle) if eligible(r))
+    start=now()
+    # A caller retaining region-bound candidates must share its exact original
+    # validated immutable plan; never enumerate a second acquisition map.
+    if plan is None:plan=tuple(r for r in checked_map(backend,handle) if eligible(r))
+    elif not isinstance(plan,tuple):raise AnchorError("Acquisition plan must be immutable")
     total=sum(r.size for r in plan);read=complete=changed=0;stop="address-space-end"
     next_update=start+5
     for r in plan:
@@ -47,16 +51,19 @@ def scan_pass(backend,handle,collector,overlap,*,budget=MAX_BYTES,seconds=MAX_SE
     if not plan:stop="no-eligible-regions"
     elif changed and stop=="address-space-end": stop="region-map-changed"
     complete_coverage=bool(plan) and complete==len(plan) and read==total and stop=="address-space-end"
-    stable=None;map_recheck="not-attempted"
+    stable=None;map_recheck="not-attempted";added=removed=None
     if complete_coverage:
         try:
-            stable=plan==tuple(r for r in checked_map(backend,handle) if eligible(r))
+            final_plan=tuple(r for r in checked_map(backend,handle) if eligible(r))
+            stable=plan==final_plan
+            added=len(set(final_plan)-set(plan));removed=len(set(plan)-set(final_plan))
             map_recheck="unchanged" if stable else "changed"
         except (RuntimeError,OSError):
             stable=False;map_recheck="query-failed"
     return {"read_bytes":read,"eligible_bytes":total,"eligible_regions":len(plan),
             "regions_completed":complete,"skipped_changed_regions":changed,
-            "coverage_complete":complete_coverage,"eligible_map_stable":stable,"eligible_map_recheck":map_recheck,
+            "coverage_complete":complete_coverage,"eligible_map_stable":stable,"eligible_map_recheck":map_recheck,"final_map_added_or_changed_regions":added,
+            "final_map_removed_or_changed_regions":removed,
             "duration_ms":round((now()-start)*1000),"stop":stop}
 
 def run_full_reference(backend,handle,a,b,*,budget=MAX_BYTES,seconds=MAX_SECONDS,now=time.monotonic,progress=None):
