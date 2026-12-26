@@ -4,6 +4,8 @@ No runtime reader, source promotion, implicit item identity, inferred totals
 or automatic use by a build advisor. Nested revisions must agree exactly.
 """
 from collections import Counter
+import hashlib
+import json
 
 from inventory import Coverage, InventoryError, Source
 from manual_inventory import _object, parse_manual_object
@@ -11,6 +13,7 @@ from inventory_stock import Location, template as stock_template, audit as stock
 from effect_catalogue import template as effect_template, audit_display
 
 SCHEMA_VERSION = 1
+LINK_SCHEMA_VERSION = 2
 
 
 def template(snapshot):
@@ -76,13 +79,29 @@ def _pair(before, after):
     return a, b, ra, rb
 
 
+def _capture_fingerprint(document):
+    """Fingerprint the validated complete JSON content, not formatting.
+
+    This binds a declaration to exactly the two logical documents. It is not
+    a signature or evidence of actual game identity.
+    """
+    try:
+        canonical = json.dumps(document, sort_keys=True, ensure_ascii=True,
+                               separators=(",", ":"), allow_nan=False).encode("ascii")
+    except (ValueError, TypeError, RecursionError):
+        raise InventoryError("Capture cannot be fingerprinted") from None
+    return hashlib.sha256(canonical).hexdigest()
+
+
 def links_template(before, after):
     a, b, _, _ = _pair(before, after)
     s = a.before
-    return {"capture_link_schema_version": SCHEMA_VERSION, "source": "manual",
+    return {"capture_link_schema_version": LINK_SCHEMA_VERSION, "source": "manual",
             "session": s.session, "character": s.character,
             "build_sha256": s.build_sha256, "before_revision": s.revision,
-            "after_revision": b.before.revision, "confirmed_links": []}
+            "after_revision": b.before.revision,
+            "before_capture_sha256": _capture_fingerprint(before),
+            "after_capture_sha256": _capture_fingerprint(after), "confirmed_links": []}
 
 
 def compare(before, after, links):
@@ -97,14 +116,18 @@ def compare(before, after, links):
 
     a, b, ra, rb = _pair(before, after)
     d = _object(links, ("capture_link_schema_version", "source", "session", "character",
-                        "build_sha256", "before_revision", "after_revision", "confirmed_links"))
+                        "build_sha256", "before_revision", "after_revision", "before_capture_sha256",
+                        "after_capture_sha256", "confirmed_links"))
     s = a.before
-    if (type(d["capture_link_schema_version"]) is not int or d["capture_link_schema_version"] != SCHEMA_VERSION
+    if (type(d["capture_link_schema_version"]) is not int or d["capture_link_schema_version"] != LINK_SCHEMA_VERSION
             or d["source"] != "manual" or d["session"] != s.session or d["character"] != s.character
             or d["build_sha256"] != s.build_sha256 or type(d["before_revision"]) is not int
             or type(d["after_revision"]) is not int or d["before_revision"] != s.revision
             or d["after_revision"] != b.before.revision):
         raise InventoryError("Explicit link identity or revision does not match captures")
+    if (d["before_capture_sha256"] != _capture_fingerprint(before)
+            or d["after_capture_sha256"] != _capture_fingerprint(after)):
+        raise InventoryError("Capture contents changed; regenerate and reconfirm links")
     if type(d["confirmed_links"]) is not list or len(d["confirmed_links"]) > MAX_ITEMS:
         raise InventoryError("Invalid bounded link list")
     old, new = ({i.instance_id: i for i in snap.items} for snap in (a,b))
