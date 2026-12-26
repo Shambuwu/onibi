@@ -175,6 +175,9 @@ def compare(before, after, links, *, before_display=_NO_DISPLAY, after_display=_
     if type(d["confirmed_links"]) is not list or len(d["confirmed_links"]) > MAX_ITEMS:
         raise InventoryError("Invalid bounded link list")
     old, new = ({i.instance_id: i for i in snap.items} for snap in (a,b))
+    from effect_display_delta import index_effects, compare_effects
+    (effects_a, unknown_a), (effects_b, unknown_b) = (
+        index_effects(r["effects"]) for r in (ra, rb))
     used_old, used_new = set(), set()
     rows = []
     def location(bundle, key):
@@ -206,6 +209,9 @@ def compare(before, after, links, *, before_display=_NO_DISPLAY, after_display=_
                     report["changed_fields"].append(field)
                 elif diff != "unchanged":
                     report["uncertain_fields"].append(field)
+            report["effect_display_comparison"] = compare_effects(
+                effects_a.get(x, []), effects_b.get(y, []),
+                unknown_left=x in unknown_a, unknown_right=y in unknown_b)
             left,right = location(before,x),location(after,y)
             if (left.known and right.known
                     and x not in ra["stock"]["equipped_storehouse_conflicts"]

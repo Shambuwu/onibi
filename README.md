@@ -2,6 +2,10 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.68 — declared special effect display changes across linked captures
+
+Existing `inventory-capture-diff` now reports separately structured Special Effects for explicitly linked, identity-consistent items. It does not pair rows by index or guess duplicate labels. Both effect lists must be known and every row must have a valid structured display observation; otherwise comparisons are withheld. Unique exact labels are compared as declared display text only. Conflicting explicit code/order declarations withhold pairing, percentage and unspecified numeric literals use exact signed decimal differences, and letter grades are never ranked. Newly listed or no-longer-listed labels do not imply acquisitions or removals; no actual effect identity, gameplay change, semantic units, activation, predicted damage, rating or game access is inferred. No schema changes or extra inputs.
+
 ## v0.1.67 — displayed gear fields across explicit linked captures
 
     Onibi.exe inventory-capture-diff before.json --after-inventory after.json --capture-links links.json --item-display before-display.json --after-item-display after-display.json
