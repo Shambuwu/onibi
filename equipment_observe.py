@@ -106,7 +106,7 @@ class Evidence:
         if backend.region_at(h,r.base)!=r:return None
         return out
 
-def run_equipment_preview(backend,h,raw_models,*,budget=MAX_BYTES,seconds=MAX_SECONDS,now=time.monotonic,progress=None):
+def run_equipment_preview(backend,h,raw_models,*,budget=MAX_BYTES,seconds=MAX_SECONDS,now=time.monotonic,progress=None,retain=None):
     models=parse_models(raw_models);plan=tuple(r for r in checked_map(backend,h) if eligible(r));e=Evidence(models,plan)
     scan=scan_pass(backend,h,e.collect,16,budget=budget,seconds=seconds,now=now,progress=progress)
     result={'status':'equipment-preview-observation','inventory':'unverified','live_layout_verified':False,
@@ -144,4 +144,51 @@ def run_equipment_preview(backend,h,raw_models,*,budget=MAX_BYTES,seconds=MAX_SE
     except (RuntimeError,OSError):first=second=None
     if first is None or second is None or first!=second:result['reason']='candidate-map-or-fields-changed';return result
     result['preview_status']='candidate-fields-observed-partial-scan' if partial else 'candidate-fields-observed';result['candidate_fields']=second
+    if retain is not None:retain(r,{role:a for role,(a,level,raw) in row.items()})
     return result
+
+
+class EquipmentPreviewSession:
+    """One discovery, then same-handle local rechecks only. Never rediscover on
+    a failed refresh or keep candidate addresses beyond this process session.
+    """
+    MAX_REFRESHES=2 # fixed diagnostic session allows at most three measurements
+    def __init__(self,backend,handle,raw_models):
+        self.backend=backend;self.handle=handle;self.raw_models=tuple(raw_models);self.models=parse_models(self.raw_models)
+        self._pinned=None;self._first=None;self._refreshes=0
+    def _retain(self,r,row):
+        self._pinned=(r,dict(row))
+    def measure(self,*,progress=None,now=time.monotonic):
+        if self._first is None:
+            self._first=run_equipment_preview(self.backend,self.handle,self.raw_models,progress=progress,now=now,retain=self._retain)
+            self._first['measurement_kind']='bounded-discovery'
+            return self._first
+        self._refreshes+=1
+        result={k:v for k,v in self._first.items() if k not in ('scan','preview_status','candidate_fields','reason','measurement_kind')}
+        result.update(measurement_kind='pinned-cohort-refresh',discovery_scan=self._first['scan'],scan=None,refresh_read_bytes=0,preview_status='withheld',candidate_fields=[],global_uniqueness_verified=False)
+        result['coverage_caveat']='Retained model cohort from initial discovery only; no new search, global uniqueness, equipped slot or inventory completeness established.'
+        if self._pinned is None or self._refreshes>self.MAX_REFRESHES:
+            self._pinned=None;result['reason']='no-valid-pinned-cohort';return result
+        r,row=self._pinned;backend=self.backend;h=self.handle
+        def read_fields():
+            if backend.region_at(h,r.base)!=r:raise AnchorError('Pinned region changed')
+            values=[]
+            for role,code in self.models.items():
+                a=row[role]
+                if not r.base<=a or a+16>r.base+r.size:raise AnchorError('Pinned header out of bounds')
+                data=backend.read_exact(h,a,16)
+                if not isinstance(data,bytes) or len(data)!=16:raise AnchorError('Partial pinned header read')
+                result['refresh_read_bytes']+=16
+                level=int.from_bytes(data[6:8],'little');raw=int.from_bytes(data[12:16],'little') if role in WEAPONS else None
+                if data[:2]!=code or not 1<=level<=MAX_LEVEL or (raw is not None and raw>MAX_FAMILIARITY):raise AnchorError('Pinned model or field changed incompatibly')
+                values.append((role,code,level,raw))
+            if backend.region_at(h,r.base)!=r:raise AnchorError('Pinned region changed')
+            return values
+        try:
+            a=read_fields();b=read_fields()
+            if a!=b:raise AnchorError('Pinned fields changed during recheck')
+        except (RuntimeError,OSError):
+            self._pinned=None;result['reason']='pinned-map-model-or-fields-changed';return result
+        result['preview_status']='candidate-fields-observed-pinned-refresh'
+        result['candidate_fields']=[{'declared_role':role,'declared_catalogue_code':code.hex().upper(),'level_candidate':level,'weapon_familiarity_candidate':raw//100 if raw is not None else None} for role,code,level,raw in b]
+        return result
