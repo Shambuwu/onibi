@@ -13,6 +13,7 @@ EFFECT_SLOTS=7
 EFFECT_SPACING=12
 MAX_ROLES=4
 MAX_CODES=64
+ROLE_PROBE_BYTES=2*(16+4*EFFECT_SLOTS+16)
 
 
 def parse_effect_anchors(raw,models):
@@ -37,14 +38,22 @@ def parse_effect_anchors(raw,models):
     return dict(groups)
 
 
+def match_state(orientations):
+    """Describe support for hypotheses, never infer absence or choose an orientation."""
+    count = sum(row["all_declared_groups_once"] for row in orientations)
+    return ("inconclusive", "one-orientation", "ambiguous")[count]
+
+
 def withheld(groups,reason):
     return {"status":"withheld","reason":reason,"read_bytes":0,"orientations":[],"live_effect_layout_verified":False,
-            "scope":"Known effect-ID words only. No magnitude, unknown value or ownership claims."}
+            "probe_state":"not-run","match_state":"withheld",
+            "scope":"Selected roles only. No absence, magnitude, activation or ownership claims."}
 
 
 def probe(backend,handle,region,positions,expected,groups):
     """Double read exact pinned item headers and small fixed ID words only."""
     result=withheld(groups,"mapping-or-fields-changed")
+    result["probe_state"]="interrupted"
     def read_at(address,size):
         if address<region.base or address+size>region.base+region.size:raise AnchorError("Effect word outside pinned region")
         data=backend.read_exact(handle,address,size)
@@ -59,7 +68,9 @@ def probe(backend,handle,region,positions,expected,groups):
             header=read_at(a,16)
             if header[:2]!=code or int.from_bytes(header[6:8],"little")!=level or (raw is not None and int.from_bytes(header[12:16],"little")!=raw):
                 raise AnchorError("Pinned header changed")
-            rows[role]=tuple(read_at(a+EFFECTS_AT+i*EFFECT_SPACING,4) for i in range(EFFECT_SLOTS))
+            # Retain the full header privately for the comparison between rounds.
+            words=tuple(read_at(a+EFFECTS_AT+i*EFFECT_SPACING,4) for i in range(EFFECT_SLOTS))
+            rows[role]=(header,words)
             if read_at(a,16)!=header:raise AnchorError("Pinned header changed during effect probe")
         if backend.region_at(handle,region.base)!=region:raise AnchorError("Pinned region changed")
         return rows
@@ -75,12 +86,14 @@ def probe(backend,handle,region,positions,expected,groups):
             matches=[]
             for label,codes in anchors:
                 candidates={int.from_bytes(c if orientation=="catalogue-word" else c[::-1],"big").to_bytes(4,"little"):c.hex().upper() for c in codes}
-                found=[{"candidate_slot_index":i,"declared_code":candidates[value]} for i,value in enumerate(second[role]) if value in candidates]
+                found=[{"candidate_slot_index":i,"declared_code":candidates[value]} for i,value in enumerate(second[role][1]) if value in candidates]
                 matches.append({"declared_effect_label":label,"matching_declared_codes":found})
             role_rows.append({"declared_role":role,"groups":matches,"all_declared_groups_once":all(len(m["matching_declared_codes"])==1 for m in matches)})
         orientations.append({"orientation_hypothesis":orientation,"roles":role_rows,
                              "all_declared_groups_once":all(r["all_declared_groups_once"] for r in role_rows)})
-    result.update(status="known-effect-id-candidates-observed",orientations=orientations)
+    support=match_state(orientations)
+    status="inconclusive" if support=="inconclusive" else "known-effect-id-candidates-observed"
+    result.update(status=status,orientations=orientations,probe_state="completed",match_state=support)
     result.pop("reason",None)
     return result
 
