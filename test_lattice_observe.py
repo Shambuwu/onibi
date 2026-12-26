@@ -112,6 +112,58 @@ class InventoryEvidenceTests(unittest.TestCase):
         b.read_exact=read;r=run_record_lattice(b,None,I,now=lambda:0,inventory_evidence=True)
         self.assertEqual(r['evidence_status'],'withheld');self.assertIn('stale-candidates',r['withheld_reasons']);self.assertIsNone(r['lattice_groups'])
 
+    def changed_region_backend(self,size=64):
+        b=InventoryEvidenceBackend()
+        extra=Region(BASE+12288,size,0x1000,0x04,0x20000);b.map.append(extra)
+        old=b.region_at
+        def region(h,a):
+            if a==extra.base:return Region(extra.base,size,0x1000,0x02,0x20000)
+            return old(h,a)
+        b.region_at=region
+        return b
+
+    def test_small_skipped_region_preserves_positive_local_cohort_only(self):
+        r=run_record_lattice(self.changed_region_backend(),None,I,now=lambda:0,inventory_evidence=True)
+        self.assertEqual(r['evidence_status'],'withheld');self.assertIsNone(r['lattice_groups'])
+        self.assertEqual(r['partial_positive_cohorts'],{
+            'scope':'positive-local-co-location-only','global_uniqueness_verified':False,
+            'rows':[{'spacing_hypothesis_bytes':144,'observed_full_cohorts_lower_bound':1}]})
+        self.assertEqual(r['withheld_reasons'],['incomplete-or-unstable-map'])
+        self.assertFalse(r['live_layout_verified']);self.assertEqual(r['inventory'],'unverified')
+        self.assertNotIn('address',json.dumps(r['partial_positive_cohorts']))
+
+    def test_large_skipped_region_withholds_local_evidence(self):
+        r=run_record_lattice(self.changed_region_backend(4096),None,I,now=lambda:0,inventory_evidence=True)
+        self.assertIsNone(r['partial_positive_cohorts']);self.assertIsNone(r['lattice_groups'])
+
+    def test_all_anchors_without_full_local_cohort_never_reports_negative(self):
+        b=self.changed_region_backend();b.data[2048+3*144:2048+3*144+16]=bytes(16)
+        b.put(2048+3*144+32,I[3],0)
+        r=run_record_lattice(b,None,I,now=lambda:0,inventory_evidence=True)
+        self.assertTrue(all(c['rechecked']>0 for c in r['candidate_counts']))
+        self.assertIsNone(r['partial_positive_cohorts']);self.assertIsNone(r['lattice_groups'])
+
+    def test_changed_region_missing_anchor_never_reports_absence(self):
+        b=self.changed_region_backend();b.data[2048+3*144:2048+3*144+16]=bytes(16)
+        r=run_record_lattice(b,None,I,now=lambda:0,inventory_evidence=True)
+        self.assertIsNone(r['partial_positive_cohorts']);self.assertIsNone(r['lattice_groups'])
+
+    def test_changed_region_stale_anchor_withholds_local_evidence(self):
+        b=self.changed_region_backend();old=b.read_exact
+        def read(h,a,n):
+            if a==BASE+2048+2*144 and n==16:struct.pack_into('<I',b.data,2048+2*144+12,1)
+            return old(h,a,n)
+        b.read_exact=read;r=run_record_lattice(b,None,I,now=lambda:0,inventory_evidence=True)
+        self.assertIn('stale-candidates',r['withheld_reasons']);self.assertIsNone(r['partial_positive_cohorts'])
+
+    def test_budget_stop_never_publishes_positive_partial(self):
+        r=run_record_lattice(InventoryEvidenceBackend(),None,I,now=lambda:0,budget=4096,inventory_evidence=True)
+        self.assertIsNone(r['partial_positive_cohorts']);self.assertIsNone(r['lattice_groups'])
+
+    def test_complete_map_has_only_ordinary_comparison(self):
+        r=run_record_lattice(InventoryEvidenceBackend(),None,I,now=lambda:0,inventory_evidence=True)
+        self.assertIsNone(r['partial_positive_cohorts']);self.assertIsNotNone(r['lattice_groups'])
+
     def test_complete_cli_session_writes_aggregate(self):
         import onibi,diagnostic_session
         real=diagnostic_session.run_session
