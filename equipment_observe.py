@@ -119,17 +119,21 @@ class Evidence:
 
 def run_equipment_preview(backend,h,raw_models,*,budget=MAX_BYTES,seconds=MAX_SECONDS,now=time.monotonic,progress=None,retain=None):
     models=parse_models(raw_models);plan=tuple(r for r in checked_map(backend,h) if eligible(r));e=Evidence(models,plan)
-    scan=scan_pass(backend,h,e.collect,16,budget=budget,seconds=seconds,now=now,progress=progress)
+    scan=scan_pass(backend,h,e.collect,16,plan=plan,budget=budget,seconds=seconds,now=now,progress=progress)
     result={'status':'equipment-preview-observation','inventory':'unverified','live_layout_verified':False,
         'scope':'Explicit previously known models only. Declared roles, observed candidate fields; no verified equipped slot identity, owned inventory, effects or array root.',
         'scan':scan,'spacing_hypothesis_bytes':STRIDE,'max_span_steps':MAX_SPAN_STEPS,
         'declared_models':[{'role':r,'code':code.hex().upper()} for r,code in models.items()],
         'omitted_roles':[r for r in ROLES if r not in models],
-        'weapon_candidate_counts':[{'role':r,'header_hits_lower':e.hits[r],'cap_hit':r in e.caps} for r in e.rows],
+        'weapon_candidate_counts':[{'role':r,'header_hits_lower':e.hits[r],'cap_hit':r in e.caps,
+                                    'retained_candidates':len(e.rows[r]),
+                                    'unaccounted_hits':None if r in e.caps else e.hits[r]-len(e.rows[r])} for r in e.rows],
         'preview_status':'withheld','candidate_fields':[],'global_uniqueness_verified':False}
     if scan['stop'] in ('read-failed','partial-read','region-query-failed'):
         result['reason']='scan-interrupted';return result
     if e.caps:result['reason']='candidate-cap-hit';return result
+    if any(e.hits[r]!=len(e.rows[r]) for r in e.rows):
+        result['reason']='candidate-accounting-mismatch';return result
     # A scan finishing after some mapped regions changed can still support a
     # local candidate, but cannot establish global uniqueness. Other incomplete
     # stops (budget, read errors) remain withheld. Do not retry unknown regions.
@@ -200,10 +204,12 @@ class EquipmentPreviewSession:
                     self._first['effect_observation']=withheld(self.effect_anchors,'stable-complete-pinned-cohort-required')
                     # Complete acquisition with a successful but changed final
                     # map can still support one strictly local positive check.
-                    # Never enable ordinary effect refresh or global evidence.
+                    # A newly eligible or changed final region may conceal competitors.
+                    # Allow only removal of already scanned regions; no ordinary refresh.
                     if (self._pinned and scan['coverage_complete']
                             and scan['eligible_map_stable'] is False
                             and scan['eligible_map_recheck']=='changed'
+                            and scan['final_map_added_or_changed_regions']==0
                             and scan['stop']=='address-space-end'
                             and self._first['complete_candidate_cohorts']==1):
                         r,row=self._pinned
