@@ -1,0 +1,165 @@
+"""One explicit local capture document, composed of existing evidence contracts.
+
+No runtime reader, source promotion, implicit item identity, inferred totals
+or automatic use by a build advisor. Nested revisions must agree exactly.
+"""
+from collections import Counter
+
+from inventory import Coverage, InventoryError, Source
+from manual_inventory import _object, parse_manual_object
+from inventory_stock import Location, template as stock_template, audit as stock_audit
+from effect_catalogue import template as effect_template, audit_display
+
+SCHEMA_VERSION = 1
+
+
+def template(snapshot):
+    if snapshot.before.source != Source.MANUAL or snapshot.before != snapshot.after:
+        raise InventoryError("Explicit immutable manual inventory required")
+    return {"capture_schema_version": SCHEMA_VERSION, "source": "manual",
+            "inventory": snapshot.to_dict(), "stock": stock_template(snapshot),
+            "effects": effect_template(snapshot)}
+
+
+def audit(value):
+    d = _object(value, ("capture_schema_version", "source", "inventory", "stock", "effects"))
+    if type(d["capture_schema_version"]) is not int or d["capture_schema_version"] != SCHEMA_VERSION or d["source"] != "manual":
+        raise InventoryError("Explicit manual capture bundle schema required")
+    snap = parse_manual_object(d["inventory"])
+    stock = stock_audit(snap, d["stock"])
+    effects = audit_display(snap, d["effects"])
+    # All four declared record scopes must be corroborated by their own counts.
+    # This is consistency of manual declarations only: not proof of actual game completeness.
+    scopes = []
+    blockers = []
+    if snap.coverage != Coverage.COMPLETE:
+        blockers.append("base-capture-not-declared-complete")
+    for loc in Location:
+        for kind in ("gear", "stacks"):
+            report = stock["locations"][loc.value][kind]
+            scopes.append({"location": loc.value, "kind": kind, "status": report["status"],
+                           "record_count_consistent": report["record_count_consistent"]})
+            if not report["record_count_consistent"]:
+                blockers.append(loc.value + ":" + kind + ":" + report["status"])
+            if kind == "stacks" and not report["declared_quantity_totals_exact_for_scope"]:
+                blockers.append(loc.value + ":stacks:quantity-totals-not-exact")
+    unknown_slots = [slot.value for slot, obs in snap.equipped if not obs.known]
+    if unknown_slots:
+        blockers.append("unknown-equipment-slots")
+    missing_fields = Counter()
+    for item in snap.items:
+        for field in ("name", "kind", "rarity", "level", "plus_value", "familiarity", "effects"):
+            if not getattr(item, field).known:
+                missing_fields[field] += 1
+    display_missing = sum(not row["display_observed"] for row in effects["rows"])
+    return {"status": "manual-capture-audit", "revision": snap.before.revision,
+            "source": "manual", "declared_inventory_rows": len(snap.items),
+            "declared_stock_and_inventory_consistent": not blockers,
+            "stock_blockers": blockers, "record_scopes": scopes,
+            "unknown_slots": unknown_slots, "missing_item_field_counts": dict(sorted(missing_fields.items())),
+            "known_effect_rows": len(effects["rows"]), "unstructured_effect_rows": display_missing,
+            "effects_unknown_for_items": effects["unknown_effect_items"],
+            "stock": stock, "effects": effects,
+            "inventory_modified": False, "live_verified": False,
+            "scope": "Single explicit manual capture with same-revision location and display evidence. "
+                     "Declared record-count consistency is not actual game completeness, ownership, or a recommendation."}
+
+
+def _pair(before, after):
+    """Validate both bundles and require a strictly newer same-session capture."""
+    ra = audit(before)
+    rb = audit(after)
+    a = parse_manual_object(before["inventory"])
+    b = parse_manual_object(after["inventory"])
+    if a.before.identity != b.before.identity or b.before.revision <= a.before.revision:
+        raise InventoryError("Capture identity changed or revisions are not increasing")
+    return a, b, ra, rb
+
+
+def links_template(before, after):
+    a, b, _, _ = _pair(before, after)
+    s = a.before
+    return {"capture_link_schema_version": SCHEMA_VERSION, "source": "manual",
+            "session": s.session, "character": s.character,
+            "build_sha256": s.build_sha256, "before_revision": s.revision,
+            "after_revision": b.before.revision, "confirmed_links": []}
+
+
+def compare(before, after, links):
+    """Only explicit one-to-one user-declared links are comparable.
+
+    Equal IDs and equal model descriptions are not automatically identities.
+    Unknown or contradictory metadata withholds even a declared link.
+    """
+    from inventory import MAX_ITEMS, Observation
+    from inventory_stock import _location
+    from inventory_delta import ITEM_FIELDS, _difference
+
+    a, b, ra, rb = _pair(before, after)
+    d = _object(links, ("capture_link_schema_version", "source", "session", "character",
+                        "build_sha256", "before_revision", "after_revision", "confirmed_links"))
+    s = a.before
+    if (type(d["capture_link_schema_version"]) is not int or d["capture_link_schema_version"] != SCHEMA_VERSION
+            or d["source"] != "manual" or d["session"] != s.session or d["character"] != s.character
+            or d["build_sha256"] != s.build_sha256 or type(d["before_revision"]) is not int
+            or type(d["after_revision"]) is not int or d["before_revision"] != s.revision
+            or d["after_revision"] != b.before.revision):
+        raise InventoryError("Explicit link identity or revision does not match captures")
+    if type(d["confirmed_links"]) is not list or len(d["confirmed_links"]) > MAX_ITEMS:
+        raise InventoryError("Invalid bounded link list")
+    old, new = ({i.instance_id: i for i in snap.items} for snap in (a,b))
+    used_old, used_new = set(), set()
+    rows = []
+    def location(bundle, key):
+        value = bundle["stock"]["gear_locations"].get(key)
+        return _location(value) if value is not None else Observation.missing()
+    def model_key(item):
+        if item.name.known and item.kind.known:
+            return item.name.value, item.kind.value
+        return None
+
+    for raw in d["confirmed_links"]:
+        row = _object(raw, ("before_id", "after_id"))
+        x, y = row["before_id"], row["after_id"]
+        if (type(x) is not str or type(y) is not str or x not in old or y not in new
+                or x in used_old or y in used_new):
+            raise InventoryError("Confirmed links must be one-to-one between declared instances")
+        used_old.add(x); used_new.add(y)
+        lhs, rhs = old[x], new[y]
+        lm, rm = model_key(lhs), model_key(rhs)
+        status = ("unconfirmed-metadata" if lm is None or rm is None else
+                  "conflicting-declared-identity" if lm != rm else "declared-link-metadata-consistent")
+        report = {"before_id": x, "after_id": y, "status": status, "changed_fields": [],
+                  "uncertain_fields": [], "location_transition": None}
+        if status == "declared-link-metadata-consistent":
+            for field in ITEM_FIELDS:
+                p, q = getattr(lhs,field), getattr(rhs,field)
+                diff = _difference(p,q)
+                if diff == "changed":
+                    report["changed_fields"].append(field)
+                elif diff != "unchanged":
+                    report["uncertain_fields"].append(field)
+            left,right = location(before,x),location(after,y)
+            if (left.known and right.known
+                    and x not in ra["stock"]["equipped_storehouse_conflicts"]
+                    and y not in rb["stock"]["equipped_storehouse_conflicts"]
+                    and ra["stock"]["locations"][left.value.value]["gear"]["status"] != "conflicting-evidence"
+                    and rb["stock"]["locations"][right.value.value]["gear"]["status"] != "conflicting-evidence"):
+                report["location_transition"] = {"before":left.value.value,"after":right.value.value,
+                                                 "changed":left.value!=right.value}
+        rows.append(report)
+    # Counts of unlinked rows sharing a displayed model and kind are only
+    # candidate multiplicities, never automatic identity links.
+    prev_counts = Counter(model_key(i) for k,i in old.items() if k not in used_old and model_key(i) is not None)
+    next_counts = Counter(model_key(i) for k,i in new.items() if k not in used_new and model_key(i) is not None)
+    def unlinked(items, used, opposite):
+        return [{"instance_id":key,"status":"unlinked",
+                 "same_display_model_candidates":opposite[model_key(item)] if model_key(item) is not None else None}
+                for key,item in sorted(items.items()) if key not in used]
+    return {"status":"manual-capture-comparison","before_revision":s.revision,
+            "after_revision":b.before.revision,"confirmed_links":rows,
+            "unlinked_before":unlinked(old,used_old,next_counts),
+            "unlinked_after":unlinked(new,used_new,prev_counts),
+            "inventory_modified":False,"live_verified":False,
+            "scope":"Explicit one-to-one declared links and independently observed fields only; "
+                    "unlinked records do not imply acquisitions, losses, ownership or actual moves."}
