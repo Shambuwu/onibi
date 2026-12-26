@@ -189,3 +189,49 @@ def _describe_swap_display(validated_audit, current_id, candidate_id):
             "scope": "Declared display text and limited arithmetic only. Context labels do not establish "
                      "the same comparison target or live character profile. Attack and Defense are not "
                      "subtracted, scaling labels are not ranked, and no damage, rating or equip advice follows."}
+
+def compare_linked_displays(before_audit, after_audit, confirmed_links):
+    """Report only link-reviewed observations; never infer identity or game changes."""
+    before, after = ({r["instance_id"]: r for r in a["items"]}
+                     for a in (before_audit, after_audit))
+    missing = Observation.missing().to_dict()
+    rows = []
+    for link in confirmed_links:
+        x, y = link["before_id"], link["after_id"]
+        row = {"before_id": x, "after_id": y, "status": "withheld-identity",
+               "numeric_fields": [], "scaling_labels": []}
+        rows.append(row)
+        if link["status"] != "declared-link-metadata-consistent":
+            continue
+        a, b = before[x], after[y]
+        left, right = a["display_context"], b["display_context"]
+        same_context = (left == right and left["state"] == "observed"
+                        and left["value"] in ("equipped", "inventory"))
+        row.update(status="same-declared-context" if same_context else "context-unconfirmed",
+                   before_context=left, after_context=right)
+        for group, fields, output, label in (
+                ("numbers", NUMERIC_FIELDS, "numeric_fields", "field"),
+                ("scaling", SCALING_FIELDS, "scaling_labels", "attribute")):
+            for field in fields:
+                p, q = a[group].get(field, missing), b[group].get(field, missing)
+                status, delta = _pair_status(p, q), None
+                if status == "two-observed-values":
+                    if not same_context:
+                        status = "context-unconfirmed"
+                    elif group == "scaling":
+                        status = "same-display-label" if p["value"] == q["value"] else "different-display-label"
+                    elif field not in _DISPLAY_DELTA_FIELDS:
+                        status = "context-dependent-no-delta"
+                    else:
+                        status = "declared-display-difference"
+                        delta = q["value"] - p["value"]
+                field_row = {label: field, "before": p, "after": q, "status": status}
+                if group == "numbers":
+                    field_row["display_delta"] = delta
+                row[output].append(field_row)
+    return {"status": "declared-linked-display-evidence", "rows": rows,
+            "profile_verified": False, "comparison_target_verified": False,
+            "live_verified": False, "recommendation": None,
+            "scope": "Explicit linked display declarations only. No comparison-candidate delta "
+                     "across revisions, no total Attack/Defense subtraction, no grade ordering, "
+                     "ownership, damage, upgrade or rating inference."}
