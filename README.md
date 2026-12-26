@@ -2,6 +2,15 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.80 — Compare observed effect values, not just changed strings
+
+    Onibi.exe effect-code-template manual.json
+    Onibi.exe gear-compare manual.json --compare-slot melee_1 --candidate-id candidate-id --effect-observations effects.json
+    Onibi.exe companion-capture manual.json --compare-slot melee_1 --candidate-id candidate-id --effect-observations effects.json
+    Onibi.exe companion-capture capture.json --capture-bundle --compare-slot melee_1 --candidate-id candidate-id
+
+The existing effect row template is reused unchanged. Transcribe the literal effect name and displayed value for each observed row; use null code and order for display-only schema v2. Each row must reproduce the normalized inventory's exact text, instance and revision. A capture bundle already contains effect observations, so the companion consumes them automatically and rejects a conflicting external sidecar. Structured comparison uses exact unique declared labels on two separately declared items, not a fuzzy match or an identity link. Thus a value change from +3.4% to +2.6% is a literal −0.8 percentage-point difference, not a claim that the old effect is lost and a new effect is gained. Duplicate labels, incompatible display kinds, conflicting code declarations and incomplete rows withhold value pairing; absent labels stay unverified. Same-revision edits withhold on reload and incomplete inventory/stock gates remain. Raw text differences are still preserved in CLI output. [The official equipment manual](https://www.gamecity.ne.jp/manual/t2wNiSht/jp/6000.html) describes stronger weapon effects with Familiarity; different or unknown Familiarity is surfaced, and even equal raw values do not verify normalized rolls. No semantic magnitude, DPS, actual effect activation, better/worse judgment, tier rating or native UI modification is inferred.
+
 ## v0.1.79 — Documented SDK bag evidence intake
 
     Onibi.exe sdk-bag-demo

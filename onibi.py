@@ -35,7 +35,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.79"
+VERSION = "0.1.80"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -779,7 +779,10 @@ def main(argv=None) -> int:
     if (args.command=="inventory-capture-diff") != (args.capture_links is not None):
         p.error("--capture-links is required for inventory-capture-diff only")
     cat_args=(args.catalogue,args.catalogue_code,args.catalogue_order,args.code_observations)
-    if (args.command=="effect-catalogue-audit")!=(args.effect_observations is not None):p.error("--effect-observations required only for effect-catalogue-audit")
+    if args.command=="effect-catalogue-audit" and args.effect_observations is None:
+        p.error("--effect-observations required for effect-catalogue-audit")
+    if args.effect_observations is not None and args.command not in ("effect-catalogue-audit","gear-compare","companion-capture"):
+        p.error("--effect-observations requires effect-catalogue-audit, gear-compare or companion-capture")
     if args.command in ("catalogue-inspect","effect-catalogue-inspect"):
         if args.catalogue is None or args.code_observations is not None or len(args.catalogue_code or [])>64:
             p.error("catalogue-inspect requires --catalogue and optional exact lookup codes (max 64)")
@@ -794,6 +797,8 @@ def main(argv=None) -> int:
         if args.command not in ("gear-compare","companion-capture","gear-context-template") or args.compare_slot is None or args.candidate_id is None:
             p.error("gear-compare requires --compare-slot and --candidate-id; optional pair for companion-capture or gear-context-template")
     comparison=(Slot(args.compare_slot),args.candidate_id) if args.compare_slot is not None else None
+    if args.command=="companion-capture" and args.effect_observations is not None and (comparison is None or args.capture_bundle):
+        p.error("Explicit effect observations require a comparison and cannot replace capture-bundle evidence")
     if (args.record_c is not None or args.record_d is not None) and args.measurement not in ("record-lattice","record-neighbors","record-inventory"):
         p.error("Third/fourth record only permitted for lattice or neighbor measurement")
     if args.measurement in ("record-lattice","record-neighbors","record-inventory") and args.record_c is None:p.error("Record-lattice requires three or four known records")
@@ -1124,7 +1129,7 @@ def main(argv=None) -> int:
                 result=self_test_capture(bundle=args.capture_bundle)
             elif args.command=="companion-capture":
                 model=CaptureModel(Path(args.input_file),Path(args.profile) if args.profile else None,
-                                   Path(args.loadout) if args.loadout else None,Path(args.progress) if args.progress else None,comparison,bundle=args.capture_bundle,display_path=Path(args.item_display) if args.item_display is not None else None,forge_path=Path(args.forge_options) if args.forge_options is not None else None,skill_path=Path(args.skills) if args.skills is not None else None,gear_path=Path(args.gear_context) if args.gear_context is not None else None)
+                                   Path(args.loadout) if args.loadout else None,Path(args.progress) if args.progress else None,comparison,bundle=args.capture_bundle,display_path=Path(args.item_display) if args.item_display is not None else None,forge_path=Path(args.forge_options) if args.forge_options is not None else None,skill_path=Path(args.skills) if args.skills is not None else None,gear_path=Path(args.gear_context) if args.gear_context is not None else None,effect_path=Path(args.effect_observations) if args.effect_observations is not None else None)
                 result=launch_companion(model=model)
             else:
                 result = launch_companion(self_test=args.command == "companion-self-test")
@@ -1420,6 +1425,8 @@ def main(argv=None) -> int:
                     context=parse_context(snapshot,read_json_document(Path(args.gear_context)),comparison)
                     tiers,confirmations=context.tiers,context.confirmations
                     weight_previews=(context.before,context.after) if context.after is not None else None
+                if args.effect_observations is not None:
+                    display_args["effect_document"]=read_json_document(Path(args.effect_observations))
                 review=compare_swap(snapshot,*comparison,profile=profile,tiers=tiers,confirmations=confirmations,weight_previews=weight_previews,**display_args)
                 print(json.dumps({"version":VERSION,"status":"manual-gear-compare","live_verified":False,"read_bytes":0,"comparison":review}))
                 return 0

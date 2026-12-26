@@ -100,14 +100,58 @@ def comparison_cards(result):
     cards.append(Card("Swap · Item progression",clean(rows["level"]+"; "+rows["plus_value"],150),Pose.THINKING))
     cards.append(Card("Swap · Weight & familiarity",clean(rows["weight_milli"]+"; "+rows["familiarity"],150),Pose.THINKING))
     effects=result["effects"]
-    if effects and effects["status"]=="observed-text-diff":
+    structured=result.get("effect_display_comparison")
+    if structured and structured["status"]=="declared-effect-label-comparison":
+        cards.extend(effect_pair_cards(structured))
+    if structured and structured["status"] in ("effects-unobserved","withheld-unstructured-effects","no-current-item"):
+        messages={"effects-unobserved":"One or both effect lists are unobserved; no label comparison.",
+                  "withheld-unstructured-effects":"Structured row evidence incomplete; only literal text differences can be reviewed.",
+                  "no-current-item":"No current item in the declared slot; no effect pairing."}
+        cards.append(Card("Swap · Effect value evidence",messages[structured["status"]],Pose.THINKING))
+    if (effects and effects["status"]=="observed-text-diff"
+            and (not structured or structured["status"]!="declared-effect-label-comparison")):
         for key in ("removed","added"):
             rows=effects[key]
             if rows:
                 lines="; ".join(clean(x,48) for x in rows[:2])
                 suffix=f"; +{len(rows)-2} more in full comparison" if len(rows)>2 else ""
-                cards.append(Card("Swap · "+key.title()+" effects",clean(lines+suffix,150),Pose.ALERT if key=="removed" else Pose.THINKING))
+                cards.append(Card("Swap · "+key.title()+" effect text",clean(lines+suffix+" (literal text only).",150),Pose.ALERT if key=="removed" else Pose.THINKING))
     return cards
+
+def effect_pair_cards(report):
+    family = report["familiarity"]["status"]
+    cards = [Card("Swap · Effect value evidence",
+                  "Literal labels and displayed values only. Familiarity: " +
+                  family.replace("-", " ") + ". No base-roll or damage ranking.",Pose.THINKING)]
+    def number(diff):
+        n = diff["coefficient"]
+        places = diff["decimal_places"]
+        sign = "-" if n < 0 else "+" if n > 0 else ""
+        digits = str(abs(n)).zfill(places+1)
+        value = digits if places == 0 else digits[:-places]+"."+digits[-places:]
+        unit = " percentage points" if diff["display_unit"]=="percent-points" else " displayed units"
+        return sign+value+unit
+    for row in report["rows"]:
+        status=row["status"]
+        left="; ".join(clean(t,60) for t in row["before_display_texts"]) or "not listed"
+        right="; ".join(clean(t,60) for t in row["candidate_display_texts"]) or "not listed"
+        if row["display_difference"] is not None:
+            prefix="Displayed difference: "+number(row["display_difference"])+". "
+        elif status=="duplicate-label-ambiguous":
+            prefix="Duplicate label; no pairing. "
+        elif status=="conflicting-code-declarations":
+            prefix="Code conflict; no pairing. "
+        elif status=="display-kind-changed":
+            prefix="Different display formats; no value delta. "
+        elif status.startswith("label-not-listed"):
+            prefix="Not listed in one declaration; no verified effect loss/gain. "
+        else:
+            prefix="Labels/text only. "
+        detail=prefix+f"Current: {left}; candidate: {right}."
+        cards.append(Card("Swap effect · "+clean(row["label"],42),clean(detail,160),
+                          Pose.ALERT if status in ("label-not-listed-after","duplicate-label-ambiguous","conflicting-code-declarations") else Pose.THINKING))
+    return cards
+
 
 def _units_milli(v):
     sign="-" if v<0 else ""
@@ -335,9 +379,10 @@ def skill_cards(result):
 _NO_DISPLAY = object()
 _NO_FORGE = object()
 _NO_GEAR = object()
+_NO_EFFECT = object()
 
 
-def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=None,*,display_document=_NO_DISPLAY,forge_document=_NO_FORGE,skill_plan=None,gear_document=_NO_GEAR):
+def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=None,*,display_document=_NO_DISPLAY,forge_document=_NO_FORGE,skill_plan=None,gear_document=_NO_GEAR,effect_document=_NO_EFFECT):
     if snapshot.before.source!=Source.MANUAL:
         raise InventoryError("Only explicit manual capture input is supported")
     display = audit_display(snapshot,display_document) if display_document is not _NO_DISPLAY else None
@@ -355,6 +400,8 @@ def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=Non
     cards=[Card("Local inventory",f"{len(snapshot.items)} declared items · {len(equipped)} equipped. Revision {clean(str(snapshot.before.revision),20)}. Not live.",Pose.IDLE)]
     if comparison is not None:
         options = {"display_document":display_document} if display is not None else {}
+        if effect_document is not _NO_EFFECT:
+            options["effect_document"]=effect_document
         if context is not None:
             options.update(context.swap_options())
         swap = compare_swap(snapshot,*comparison,profile=profile,**options)
@@ -404,7 +451,7 @@ def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=Non
         cards.append(Card(clean(slot.value.replace("-"," ").title(),40),summary,pose))
     return tuple(cards)
 
-def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=None, comparison=None, *, display_document=_NO_DISPLAY, forge_document=_NO_FORGE,skill_plan=None,gear_document=_NO_GEAR):
+def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=None, comparison=None, *, display_document=_NO_DISPLAY, forge_document=_NO_FORGE,skill_plan=None,gear_document=_NO_GEAR,effect_document=_NO_EFFECT):
     """Show declared evidence first; contradictory or partial stock cannot enable advice."""
     for auxiliary in (profile, budget, progress):
         if auxiliary is not None and (auxiliary.stamp != snapshot.before or auxiliary.stamp != snapshot.after):
@@ -443,7 +490,7 @@ def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=N
                             f"{len(report['effects_unknown_for_items'])} items with unknown effects. No effect activation verified.",160),
                       Pose.THINKING))
     if consistent:
-        cards.extend(capture_cards(snapshot,profile,budget,progress,comparison,display_document=display_document,forge_document=forge_document,skill_plan=skill_plan,gear_document=gear_document))
+        cards.extend(capture_cards(snapshot,profile,budget,progress,comparison,display_document=display_document,forge_document=forge_document,skill_plan=skill_plan,gear_document=gear_document,effect_document=effect_document))
     elif display is not None:
         cards.extend(display_summary_cards(display))
     return tuple(cards)
@@ -457,7 +504,7 @@ class CaptureModel:
     """
     banner="ONIBI  /  LOCAL CAPTURE - NOT LIVE"
     next_label="Next card"
-    def __init__(self,path:Path,profile_path:Path|None=None,loadout_path:Path|None=None,progress_path:Path|None=None,comparison=None,*,bundle=False,display_path:Path|None=None,forge_path:Path|None=None,skill_path:Path|None=None,gear_path:Path|None=None):
+    def __init__(self,path:Path,profile_path:Path|None=None,loadout_path:Path|None=None,progress_path:Path|None=None,comparison=None,*,bundle=False,display_path:Path|None=None,forge_path:Path|None=None,skill_path:Path|None=None,gear_path:Path|None=None,effect_path:Path|None=None):
         self.path=path
         self.profile_path=profile_path
         self.loadout_path=loadout_path
@@ -468,6 +515,7 @@ class CaptureModel:
         self.forge_path=forge_path
         self.skill_path=skill_path
         self.gear_path=gear_path
+        self.effect_path=effect_path
         self._accepted=None
         self.cards=()
         self.index=0
@@ -487,6 +535,8 @@ class CaptureModel:
             report=None
             document=None
             if self.bundle:
+                if self.effect_path is not None:
+                    raise InventoryError("Capture bundle already contains effect observations")
                 document=read_json_document(self.path)
                 report=audit_capture(document)
                 snapshot=parse_manual_object(document["inventory"])
@@ -505,8 +555,15 @@ class CaptureModel:
             gear_document=read_json_document(self.gear_path) if self.gear_path is not None else _NO_GEAR
             if self.gear_path is not None:
                 options["gear_document"]=gear_document
+            effect_document=read_json_document(self.effect_path) if self.effect_path is not None else _NO_EFFECT
+            if self.effect_path is not None:
+                if self.comparison is None:
+                    raise InventoryError("Effect observations require an explicit comparison")
+                options["effect_document"]=effect_document
+            elif document is not None and self.comparison is not None:
+                options["effect_document"]=document["effects"]
             digest=hashlib.sha256(json.dumps([obj.to_dict() if obj is not None else None
-                                             for obj in (snapshot,profile,budget,progress,skill_plan)]+[_capture_fingerprint(document) if document is not None else None, display_document if self.display_path is not None else None, forge_document if self.forge_path is not None else None, gear_document if self.gear_path is not None else None],sort_keys=True).encode("ascii")).digest()
+                                             for obj in (snapshot,profile,budget,progress,skill_plan)]+[_capture_fingerprint(document) if document is not None else None, display_document if self.display_path is not None else None, forge_document if self.forge_path is not None else None, gear_document if self.gear_path is not None else None,effect_document if self.effect_path is not None else None],sort_keys=True).encode("ascii")).digest()
             if self._accepted is not None:
                 old,digest_old=self._accepted
                 if snapshot.before.identity!=old.identity:

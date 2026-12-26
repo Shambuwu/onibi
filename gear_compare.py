@@ -30,8 +30,42 @@ def _numeric(old,new):
     return rows
 
 _NO_DISPLAY = object()
+_NO_EFFECT = object()
 
-def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_DISPLAY,tiers=(),confirmations=None,weight_previews=None):
+
+def _swap_effect_display(audit, old, candidate):
+    """Compare literal row labels for two distinct declared item instances.
+
+    Not an identity/semantic match, base-roll comparison, or rating. Reuse
+    the existing structured display pairing rules (including duplicates).
+    """
+    from effect_display_delta import index_effects, compare_effects
+    if old is None:
+        return {"status":"no-current-item","rows":[],"reason":"empty-slot",
+                "comparison_target_verified":False,"live_verified":False}
+    rows, unknown = index_effects(audit)
+    left, right = rows.get(old.instance_id, []), rows.get(candidate.instance_id, [])
+    report = compare_effects(left, right, unknown_left=old.instance_id in unknown,
+                             unknown_right=candidate.instance_id in unknown)
+    # Keep all literal lines accessible, including unmatched/duplicate rows.
+    a = {r["effect_index"]: r["display_text"] for r in left}
+    b = {r["effect_index"]: r["display_text"] for r in right}
+    for row in report["rows"]:
+        row["before_display_texts"] = [a[i] for i in row["before_indices"]]
+        row["candidate_display_texts"] = [b[i] for i in row["after_indices"]]
+    fam_a, fam_b = old.familiarity, candidate.familiarity
+    raw_fam = ("unknown" if not (fam_a.known and fam_b.known) else
+               "equal-raw-values" if fam_a.value == fam_b.value else "different-raw-values")
+    report.update(current_id=old.instance_id,candidate_id=candidate.instance_id,
+                  comparison_target_verified=False,base_roll_comparable=False,
+                  familiarity={"before":fam_a.to_dict(),"candidate":fam_b.to_dict(),
+                               "status":raw_fam,"maximum_or_progress_verified":False},
+                  recommendation=None,
+                  scope="Literal display labels of distinct declared items. No game effect identity, "
+                        "activation, upgrade, score or familiarity-normalized roll is inferred.")
+    return report
+
+def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_DISPLAY,effect_document=_NO_EFFECT,tiers=(),confirmations=None,weight_previews=None):
     if not isinstance(snapshot,Snapshot) or not isinstance(slot,Slot) or not isinstance(candidate_id,str):
         raise InventoryError("Expected normalized snapshot, explicit slot and owned candidate ID")
     if profile is not None:
@@ -54,10 +88,17 @@ def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_
         display_audit = audit(snapshot, display_document)
         out["display_evidence"] = {"status":"withheld","reason":"swap-not-structurally-reviewed",
                                    "inventory_modified":False,"live_verified":False}
+    effect_audit = None
+    if effect_document is not _NO_EFFECT:
+        from effect_catalogue import audit_display
+        effect_audit = audit_display(snapshot,effect_document)
+        out["effect_display_comparison"]={"status":"withheld","rows":[],
+                                          "reason":"swap-not-structurally-reviewed","live_verified":False}
     def stop(issue):
         out["issue"]=issue
         if tiers:out["tier_review"]["reason"]=issue
         if weight_previews is not None:out["weight_review"]["reason"]=issue
+        if effect_audit is not None:out["effect_display_comparison"]["reason"]=issue
         return out
     def add(kind,code,text,**data):
         out["priorities"].append({"kind":kind,"code":code,"text":text,**data})
@@ -74,6 +115,7 @@ def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_
         if display_audit is not None:out["display_evidence"]["reason"]="same-item"
         if tiers:out["tier_review"]["reason"]="same-item"
         if weight_previews is not None:out["weight_review"]["reason"]="same-item"
+        if effect_audit is not None:out["effect_display_comparison"]["reason"]="same-item"
         return out
     trial=dict(equipped);trial[slot]=candidate_id
     after=check_configuration(snapshot,trial)
@@ -132,13 +174,30 @@ def compare_swap(snapshot,slot,candidate_id,profile=None,*,display_document=_NO_
         if req["status"]=="unknown" or any(row["status"]=="unknown" for row in req["requirements"]):
             add("verify","candidate-requirements-unknown","Verify the candidate's declared effect requirements and current stats.")
     else:add("verify","profile-missing","Supply a matching character profile to check candidate effect requirements.")
+    structured = None
+    if effect_audit is not None:
+        structured = _swap_effect_display(effect_audit,old,candidate)
+        out["effect_display_comparison"] = structured
+        if structured["status"] == "declared-effect-label-comparison":
+            states = [row["status"] for row in structured["rows"]]
+            if "label-not-listed-after" in states:
+                add("review","effect-label-not-listed","One or more observed effect labels are not listed on the candidate. Verify the actual effect.",
+                    count=states.count("label-not-listed-after"))
+            if any(state in states for state in ("duplicate-label-ambiguous","conflicting-code-declarations","display-kind-changed")):
+                add("verify","effect-label-ambiguous","Duplicate labels, code declarations or display formats prevent a reliable value pairing.")
+            if any(row["display_difference"] is not None and row["display_difference"]["coefficient"] != 0
+                   for row in structured["rows"]):
+                add("observe","effect-display-values-differ","Matching literal labels have different displayed values. Direction alone does not establish a better effect.")
+            if (candidate.kind.known and candidate.kind.value in (Kind.MELEE,Kind.RANGED)
+                    and structured["familiarity"]["status"] != "equal-raw-values"):
+                add("verify","effect-familiarity-context","Weapon familiarity differs or is unknown; displayed effects are not normalized base rolls.")
     # Exact effect texts are not parsed into mechanics or activation. Preserve
     # duplicate texts (multiple identical observations can be meaningful).
     if candidate.effects.known and (old is None or old.effects.known):
         a,b=Counter(old.effects.value if old else ()),Counter(candidate.effects.value)
         out["effects"]={"status":"observed-text-diff","removed":sorted((a-b).elements()),
                         "added":sorted((b-a).elements()),"unchanged":sorted((a&b).elements())}
-        if a-b:add("review","effect-text-loss","The swap removes observed effect text. Check the effect's role in your build.",count=sum((a-b).values()))
+        if a-b and (structured is None or structured["status"] != "declared-effect-label-comparison"):add("review","effect-text-loss","The swap removes observed effect text. Check the effect's role in your build.",count=sum((a-b).values()))
     else:
         out["effects"]={"status":"unknown","removed":None,"added":None,"unchanged":None}
         add("verify","effects-unknown","Confirm both items' complete effect text before judging synergy.")
