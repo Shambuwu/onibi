@@ -83,8 +83,9 @@ def run_full_reference(backend,handle,a,b,*,budget=MAX_BYTES,seconds=MAX_SECONDS
             "scope":"Bounded ordinary committed data passes, exact known names and literal references only; coverage and stability reported separately; not verified inventory."}
 
 @contextmanager
-def bind_game_full_reference(backend,a,b,expected_sha256,expected_size,*,select_game,fingerprint_file,progress=None,preset="reference",record_a=None,record_b=None,record_c=None,record_d=None,neighbor_codes=None,equipment_models=None,equipment_swap=None):
+def bind_game_full_reference(backend,a,b,expected_sha256,expected_size,*,select_game,fingerprint_file,progress=None,preset="reference",record_a=None,record_b=None,record_c=None,record_d=None,neighbor_codes=None,equipment_models=None,equipment_swap=None,effect_anchors=None):
     """Pin one read-only process handle for the user-started session."""
+    if effect_anchors is not None and (preset!="equipment-preview" or equipment_swap is not None):raise AnchorError("Effect anchors require equipment preview without swap")
     if equipment_swap is not None and preset!="equipment-preview":raise AnchorError("Swap requires equipment preview")
     if preset=="reference":
         observe=run_full_reference
@@ -116,12 +117,14 @@ def bind_game_full_reference(backend,a,b,expected_sha256,expected_size,*,select_
             return run_record_lattice(backend,handle,samples,progress=(lambda read,total:progress(preset,read,total)) if progress else None,neighbor_codes=neighbor_codes,inventory_evidence=preset=="record-inventory")
     elif preset=="equipment-preview":
         from equipment_observe import EquipmentPreviewSession,parse_models,parse_swap
-        parse_swap(equipment_swap,parse_models(equipment_models))
+        models=parse_models(equipment_models);parse_swap(equipment_swap,models)
+        from effect_observe import parse_effect_anchors
+        parse_effect_anchors(effect_anchors,models)
         retained_session=None
         if a is not None or b is not None:raise AnchorError("Equipment preview takes only declared models")
         def observe(backend,handle,a,b,progress=None):
             nonlocal retained_session
-            if retained_session is None:retained_session=EquipmentPreviewSession(backend,handle,equipment_models,swap=equipment_swap)
+            if retained_session is None:retained_session=EquipmentPreviewSession(backend,handle,equipment_models,swap=equipment_swap,effect_anchors=effect_anchors)
             return retained_session.measure(progress=(lambda read,total:progress("equipment-preview",read,total)) if progress else None)
     else: raise AnchorError("Unknown fixed measurement preset")
     if (preset not in ("record-topology","record-lattice","record-neighbors","record-inventory","equipment-preview") and a.name==b.name) or not isinstance(expected_sha256,str) or not re.fullmatch(r"[a-f0-9]{64}",expected_sha256) or type(expected_size) is not int or expected_size<=0:

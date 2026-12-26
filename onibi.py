@@ -34,7 +34,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.51"
+VERSION = "0.1.52"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -701,6 +701,7 @@ def main(argv=None) -> int:
     p.add_argument("--record-a", help="First catalogue hex|level|familiarity hypothesis")
     p.add_argument("--record-b", help="Second catalogue hex|level|familiarity hypothesis")
     p.add_argument("--equipment-model",action="append",help="Declared equipment role|exact four-hex code, no level or familiarity")
+    p.add_argument("--effect-anchor",action="append",help="Explicit role|visible-label|exact effect code[,code]; fixed historical word hypothesis")
     p.add_argument("--equipment-swap",help="Optional one known role|alternate-code for baseline, alternate, restored transition experiment")
     p.add_argument("--neighbor-code",action="append",help="Known additional four-hex game model code, record-neighbors only; max 16")
     p.add_argument("--record-c",help="Third lattice anchor, catalogue hex|level|familiarity")
@@ -768,6 +769,7 @@ def main(argv=None) -> int:
         p.error("Third/fourth record only permitted for lattice or neighbor measurement")
     if args.measurement in ("record-lattice","record-neighbors","record-inventory") and args.record_c is None:p.error("Record-lattice requires three or four known records")
     if (args.measurement=="equipment-preview")!=(args.equipment_model is not None):p.error("--equipment-model required only for equipment-preview")
+    if args.effect_anchor is not None and (args.measurement!="equipment-preview" or args.equipment_swap is not None):p.error("--effect-anchor requires equipment-preview without swap")
     if args.equipment_swap is not None and args.measurement!="equipment-preview":p.error("--equipment-swap only for equipment-preview")
     if (args.measurement=="record-neighbors")!=(args.neighbor_code is not None):p.error("--neighbor-code required only for record-neighbors")
     if args.measurement in ("record-neighbors","record-inventory") and args.record_d is None:p.error("Neighbor measurement requires four exact anchors")
@@ -833,7 +835,7 @@ def main(argv=None) -> int:
         from diagnostic_session import run_session,SessionError
         from anchor_observe import AnchorError
         try:
-            with bind_game_full_reference(WinReadOnly(),None,None,args.expected_build,args.expected_size,select_game=select_game,fingerprint_file=fingerprint_file,preset="equipment-preview",equipment_models=args.equipment_model,equipment_swap=args.equipment_swap,progress=lambda phase,n,total:print(f"{phase}: {n/1024**3:.2f} / {total/1024**3:.2f} GiB",file=sys.stderr,flush=True)) as measure:
+            with bind_game_full_reference(WinReadOnly(),None,None,args.expected_build,args.expected_size,select_game=select_game,fingerprint_file=fingerprint_file,preset="equipment-preview",equipment_models=args.equipment_model,equipment_swap=args.equipment_swap,effect_anchors=args.effect_anchor,progress=lambda phase,n,total:print(f"{phase}: {n/1024**3:.2f} / {total/1024**3:.2f} GiB",file=sys.stderr,flush=True)) as measure:
                 result=run_session(Path(args.session_dir),measure,VERSION,measurement="equipment-preview-header",report=lambda msg:print(msg,flush=True))
                 return 0 if result["status"] in ("completed","session-expired","user-stopped") else 2
         except (SessionError,AnchorError,ProbeError,ValueError,OSError,KeyboardInterrupt):
