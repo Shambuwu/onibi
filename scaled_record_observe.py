@@ -197,7 +197,7 @@ def run_record_topology(backend,handle,a,b,*,budget=MAX_BYTES,seconds=MAX_SECOND
 def _run_records(backend,handle,record_a,record_b,*,budget,seconds,now,progress,profiles):
     plan=tuple(r for r in checked_map(backend,handle) if eligible(r))
     e=ScaledEvidence(record_a,record_b,plan,profiles=profiles)
-    scan=scan_pass(backend,handle,e.collect,OVERLAP if profiles else 16,budget=budget,seconds=seconds,now=now,progress=progress)
+    scan=scan_pass(backend,handle,e.collect,OVERLAP if profiles else 16,plan=plan,budget=budget,seconds=seconds,now=now,progress=progress)
     check=None
     if scan["stop"] not in ("read-failed","partial-read","region-query-failed"):
         try:check=e.verify(backend,handle)
