@@ -52,7 +52,7 @@ def build_brief(snapshot,profile=None,budget=None,progress=None):
     if budget is not None:
         pools=budget.evaluate(snapshot)["pools"]
         out["capacity_review"]=[{"pool":p["pool"],"status":p["status"],"minimum_excess_milli":p["minimum_excess_milli"],
-                                 "remaining_milli":p["remaining_milli"]} for p in pools]
+                                 "remaining_milli":p["remaining_milli"],"single_line_relief":p["single_line_relief"]} for p in pools]
         for p in pools:
             if p["status"]=="over-budget":
                 add("review","capacity-excess",f"Review {p['pool']} allocations; declared cost exceeds capacity.",
