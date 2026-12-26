@@ -116,6 +116,13 @@ def _display_value(obs):
     return "not displayed" if obs["value"] is None else clean(str(obs["value"]), 16)
 
 
+def _membership_text(obs):
+    if obs is None or obs["state"] != "observed" or obs["value"] is None:
+        return _display_value(obs)
+    v = obs["value"]
+    return f"{clean(v['text'], 55)} ({v['kind']}, {v['completeness']})"
+
+
 def display_pair_cards(display):
     if display["status"] == "withheld":
         return []
@@ -146,6 +153,12 @@ def display_pair_cards(display):
         detail = (f"First: {_display_value(lhs)}; second: {_display_value(rhs)}; context unconfirmed." if unbound else
                   f"{_display_value(lhs)} → {_display_value(rhs)}; labels only, not ranked.")
         cards.append(Card("Scaling · "+row["attribute"].title(),detail,Pose.THINKING))
+    membership = display.get("membership_display")
+    if membership and any(o is not None and o["state"] != "missing"
+                          for o in (membership["before"], membership["after"])):
+        cards.append(Card("Display · Set / Grace label",
+                          f"First: {_membership_text(membership['before'])}; second: {_membership_text(membership['after'])}. Text only.",
+                          Pose.THINKING))
     return cards
 
 
@@ -164,6 +177,17 @@ def display_summary_cards(report):
         cards.append(Card("Unbound comparison cards",
                           f"{unbound} displayed comparison declarations lack a confirmed role or target; no contextual differences.",
                           Pose.THINKING))
+    membership = report["membership_display_counts"]
+    observed = sum(membership[k] for k in ("complete", "clipped", "unknown"))
+    if observed or membership["not-displayed"] or membership["inconsistent"]:
+        cards.append(Card("Set / Grace display labels",
+                          f"{observed} visible labels; {membership['clipped']} clipped; {membership['unknown']} uncertain completeness. No set membership inferred.",
+                          Pose.THINKING))
+    review = report["membership_label_review"]
+    if review["exact_label_multiple_declared_ids"]:
+        cards.append(Card("Set / Grace label ambiguity",
+                          f"{len(review['exact_label_multiple_declared_ids'])} exact labels have multiple separately declared IDs. Review only; no merge.",
+                          Pose.ALERT))
     return cards
 
 
