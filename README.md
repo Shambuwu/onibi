@@ -2,6 +2,16 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.51 — effect catalogue and item-bound evidence
+
+Public historical serialized-format research describes multiple effect entries per gear record ([parser](https://github.com/Lucasifium/universal-save-editor/blob/main/src/fmt/nioh2.rs), blob `517dc225d389d38e1b1f54058950a062d8689dfb`, crediting the [community catalogue source](https://github.com/alfizari/Nioh-2-Save-Editor/blob/main/effects.json)). The latter's exact research blob `9a8da35edd077e9207798cc1b9773a29d37c3954` has 1,970 rows, 58 non-four-digit identifiers, 26 reversed-code collision pairs among 1,912 exact four-hex codes, and 291 repeated-name groups among those exact codes. This is serialized-format and community metadata evidence only, not a verified live layout. A named effect or numeric-looking cap is not enough to determine the exact ID, actual roll, unit, or currently active effect.
+
+    Onibi.exe effect-catalogue-inspect --catalogue effects.json --catalogue-code A1B2
+    Onibi.exe effect-code-template manual.json
+    Onibi.exe effect-catalogue-audit manual.json --catalogue effects.json --effect-observations effect-observations.json
+
+The input catalogue must be an explicit local JSON array with id, Effect, CAP and rarity strings; no catalogue is bundled or fetched automatically. Invalid widths, normalized duplicate codes and ambiguous orientations are withheld rather than padded, guessed or chosen by name. CAP and rarity are unverified text metadata, never used to calculate or rate an item. The companion template anchors observations to the exact manual inventory capture revision, instance ID, original effect index and display text. Independently declared split name/value plus code/order must reproduce that text; duplicate names and separate same-model instances stay distinct. Unknown effects remain unknown, not empty; missing rows never become a proved roll. No changes to inputs, live reads, save parsing, automatic catalogue mapping, gear ratings or effect activation.
+
 ## v0.1.50 — carried inventory hypothesis with duplicate model examples
 
 A new fixed `record-inventory` diagnostic takes two explicitly known equipped weapon controls and two independently visible, declared unequipped carried weapon examples. It accepts zero familiarity for unequipped examples and repeated catalogue codes only when their independently observed level/familiarity tuples differ. Exact identical tuples cannot distinguish instances and are rejected; byte-reversed code collisions remain rejected. The existing bounded four-anchor scan and 136/144 spacing comparison are reused, with twice-rechecked candidate headers. Incomplete/unstable coverage, capped, stale or changing candidates withhold the lattice comparison. Locations are user declarations, not game-read ownership. A full four-anchor cohort can support a spacing hypothesis, but it does not prove a record array, inventory count, equipped slots, or ownership. Matching locations are never counted as items.
