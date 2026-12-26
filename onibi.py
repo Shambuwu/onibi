@@ -34,7 +34,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.66"
+VERSION = "0.1.67"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -695,6 +695,7 @@ def main(argv=None) -> int:
     p.add_argument("--preview-language",help="Independently declared preview language tag")
     p.add_argument("--capture-language",help="Independently declared capture language tag")
     p.add_argument("--item-display",help="Explicit same-revision item display observation JSON")
+    p.add_argument("--after-item-display",help="Explicit newer capture display sidecar for inventory-capture-diff")
     p.add_argument("--capture-links",help="Explicit local confirmed one-to-one links JSON for inventory-capture-diff")
     p.add_argument("--catalogue",help="Explicit local item catalogue JSON keyed by catalogue codes")
     p.add_argument("--catalogue-code",action="append",help="Exact four-hex code for catalogue-inspect, up to 64")
@@ -764,8 +765,10 @@ def main(argv=None) -> int:
     if (args.command in ("inventory-diff","inventory-capture-links-template","inventory-capture-diff")) != (args.after_inventory is not None):
         p.error("--after-inventory is required for inventory comparisons only")
     if (args.command=="item-display-audit" and args.item_display is None) or (
-            args.item_display is not None and args.command not in ("item-display-audit", "gear-compare", "companion-capture")):
-        p.error("--item-display is required for item-display-audit, optional for gear-compare or companion-capture")
+            args.item_display is not None and args.command not in ("item-display-audit", "gear-compare", "companion-capture", "inventory-capture-diff")):
+        p.error("--item-display is required for item-display-audit, optional for gear-compare, companion-capture or inventory-capture-diff")
+    if (args.after_item_display is not None and args.command != "inventory-capture-diff") or (args.command == "inventory-capture-diff" and (args.item_display is None) != (args.after_item_display is None)):
+        p.error("inventory-capture-diff requires both display sidecar options or neither")
     if (args.command=="inventory-capture-diff") != (args.capture_links is not None):
         p.error("--capture-links is required for inventory-capture-diff only")
     cat_args=(args.catalogue,args.catalogue_code,args.catalogue_order,args.code_observations)
@@ -1240,8 +1243,10 @@ def main(argv=None) -> int:
                 if args.command=="inventory-capture-links-template":
                     print(json.dumps(links_template(before,after),indent=2))
                 else:
+                    display_args = {"before_display":read_json_document(Path(args.item_display)),
+                                    "after_display":read_json_document(Path(args.after_item_display))} if args.item_display is not None else {}
                     print(json.dumps({"version":VERSION,"status":"manual-capture-comparison","read_bytes":0,
-                                      "live_verified":False,"comparison":compare(before,after,read_json_document(Path(args.capture_links)))}))
+                                      "live_verified":False,"comparison":compare(before,after,read_json_document(Path(args.capture_links)),**display_args)}))
             return 0
         except InventoryError as e:
             print(json.dumps({"version":VERSION,"status":"invalid-manual-input","reason":str(e)}))
