@@ -21,6 +21,41 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest -v
+      - name: Compile SDK bag collector against pinned public headers and synthetic host
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/onibi-sdk-header-fixture"
+          mkdir -p "$sdk"
+          base="https://raw.githubusercontent.com/SandManRe/Musubi-Loader/97c30e94dec91b0fc84595907f5e278cf882fe0d/sdk"
+          curl -fsSL --max-time 30 --retry 2 "$base/Hybrid.h" -o "$sdk/Hybrid.h"
+          curl -fsSL --max-time 30 --retry 2 "$base/NativeRules.h" -o "$sdk/NativeRules.h"
+          (cd "$sdk" && printf '%s\n' \
+            '03709984d314a906a3f48a62ffbf051c8ea617ba4b8c50ef2358d05122500b90  Hybrid.h' \
+            'f726a28a382d992a2bf6f6bbc48361ca1c649ec17dc1d3f6e833f221a7f0407a  NativeRules.h' | sha256sum -c -)
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -I"$sdk" native_sdk_bag/mock_test.cpp -o "$sdk/mock"
+          "$sdk/mock" > "$sdk/stable.json"
+          "$sdk/mock" changed > "$sdk/changed.json"
+          "$sdk/mock" unsupported > "$sdk/unsupported.json"
+          for fixture in stable changed unsupported; do
+            python onibi.py sdk-bag-audit "$sdk/$fixture.json" > "$sdk/$fixture-audit.json"
+          done
+          python - "$sdk" <<'PY'
+          import json, pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          cases = {"stable": "declared-enumerations-match",
+                   "changed": "declared-enumerations-differ",
+                   "unsupported": "declared-preparation-unavailable"}
+          for name, expected in cases.items():
+              result = json.loads((path / (name + "-audit.json")).read_text())
+              audit = result["audit"]
+              assert audit["status"] == expected and not result["live_verified"] and not audit["full_inventory_verified"]
+              if name == "stable":
+                  assert audit["observed_sums_by_sdk_id"] == [{"itemId":10,"sum":8},{"itemId":20,"sum":1}]
+              else:
+                  assert audit["observed_records"] is None and not audit["observed_sums_by_sdk_id"]
+          PY
       - name: Test mascot state controller
         run: node mascot/test_mascot_state.cjs
       - name: Build Windows portable diagnostic
@@ -216,13 +251,13 @@ jobs:
         shell: pwsh
         run: |
           $env:ONIBI_PACKAGED_EXE = (Resolve-Path .\dist\Onibi\Onibi.exe).Path
-          python -m unittest -v test_onibi.PreflightTests.test_packaged_build_identity test_linked_display.LinkedDisplayTests.test_cli_optional_pair test_item_display_stats.DisplayEvidenceTests.test_actual_cli_unbound_and_legacy test_gear_context.GearContextTests.test_actual_cli_matches_one_shot_flags_and_refuses_mixed test_inventory_capture.CaptureComparisonTests.test_cli_links_and_comparison test_set_breakpoints.SetBreakpointTests.test_cli_packaged_check_swap_and_planners test_weight_preview.WeightPreviewTests.test_actual_cli_packaged test_effect_display_delta.EffectDeltaTests.test_cli_packaged_entry test_forge_options.ForgeOptionsTests.test_actual_cli_optional_input
+          python -m unittest -v test_onibi.PreflightTests.test_packaged_build_identity test_linked_display.LinkedDisplayTests.test_cli_optional_pair test_item_display_stats.DisplayEvidenceTests.test_actual_cli_unbound_and_legacy test_gear_context.GearContextTests.test_actual_cli_matches_one_shot_flags_and_refuses_mixed test_sdk_bag.SdkBagTests.test_actual_cli test_inventory_capture.CaptureComparisonTests.test_cli_links_and_comparison test_set_breakpoints.SetBreakpointTests.test_cli_packaged_check_swap_and_planners test_weight_preview.WeightPreviewTests.test_actual_cli_packaged test_effect_display_delta.EffectDeltaTests.test_cli_packaged_entry test_forge_options.ForgeOptionsTests.test_actual_cli_optional_input
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload tested portable diagnostic
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.78-win64
+          name: Onibi-0.1.79-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -242,7 +277,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.78-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.79-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'dashboard.html'))) { throw 'Companion dashboard missing' }
@@ -423,15 +458,15 @@ jobs:
           & (Join-Path $target 'Onibi.exe') probe
           if ($LASTEXITCODE -ne 2) { throw 'Expected no Nioh 2 on CI runner' }
           $env:ONIBI_PACKAGED_EXE = (Join-Path $target 'Onibi.exe')
-          python -m unittest -v test_onibi.PreflightTests.test_packaged_build_identity test_linked_display.LinkedDisplayTests.test_cli_optional_pair test_item_display_stats.DisplayEvidenceTests.test_actual_cli_unbound_and_legacy test_gear_context.GearContextTests.test_actual_cli_matches_one_shot_flags_and_refuses_mixed test_inventory_capture.CaptureComparisonTests.test_cli_links_and_comparison test_set_breakpoints.SetBreakpointTests.test_cli_packaged_check_swap_and_planners test_weight_preview.WeightPreviewTests.test_actual_cli_packaged test_effect_display_delta.EffectDeltaTests.test_cli_packaged_entry test_forge_options.ForgeOptionsTests.test_actual_cli_optional_input
+          python -m unittest -v test_onibi.PreflightTests.test_packaged_build_identity test_linked_display.LinkedDisplayTests.test_cli_optional_pair test_item_display_stats.DisplayEvidenceTests.test_actual_cli_unbound_and_legacy test_gear_context.GearContextTests.test_actual_cli_matches_one_shot_flags_and_refuses_mixed test_sdk_bag.SdkBagTests.test_actual_cli test_inventory_capture.CaptureComparisonTests.test_cli_links_and_comparison test_set_breakpoints.SetBreakpointTests.test_cli_packaged_check_swap_and_planners test_weight_preview.WeightPreviewTests.test_actual_cli_packaged test_effect_display_delta.EffectDeltaTests.test_cli_packaged_entry test_forge_options.ForgeOptionsTests.test_actual_cli_optional_input
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           exit 0
       - name: Upload tested Setup.exe
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.78-Setup
-          path: release/Onibi-0.1.78-Setup.exe
+          name: Onibi-0.1.79-Setup
+          path: release/Onibi-0.1.79-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04
