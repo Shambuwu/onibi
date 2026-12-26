@@ -42,7 +42,9 @@ class LatticeTests(unittest.TestCase):
             if a==BASE+128 and n==16:struct.pack_into('<I',b.data,140,23499)
             return old(h,a,n)
         b.read_exact=read;r=run_record_lattice(b,None,R,now=lambda:0)
-        self.assertEqual(r['candidate_counts'][0]['stale'],1);self.assertEqual(r['lattice_groups'][0]['all_anchor_cohorts'],0)
+        self.assertEqual(r['candidate_counts'][0]['stale'],1)
+        self.assertIsNone(r['lattice_groups'])
+        self.assertEqual(r['spacing_assessment']['reasons'], ['stale-candidates'])
     def test_cap_disables_anchor(self):
         region=Region(BASE,4096,0x1000,0x04,0x20000);e=Evidence(R,[region]);data=bytearray(16)
         data[:2]=R[0].code;struct.pack_into('<H',data,6,R[0].level);struct.pack_into('<I',data,12,R[0].familiarity*100)
@@ -207,3 +209,180 @@ class InventoryEvidenceTests(unittest.TestCase):
                 self.assertEqual(onibi.main(args),0)
             m=json.loads((target/'session.json').read_text());d=json.loads((target/'result-1.json').read_text())
             self.assertEqual(m['measurement'],'record-inventory-header');self.assertEqual(d['session'],m['session']);self.assertEqual(d['status'],'record-inventory-observation');self.assertEqual(d['lattice_groups'][1]['all_anchor_cohorts'],1)
+
+class BoundedSpacingTests(unittest.TestCase):
+    """Replay verified synthetic candidate sets. No acquisition or neighbor reads."""
+    def fixture(self, offsets, *, inventory=True, neighbors=False, coverage=10000,
+                cap=False, drift=False, stale=False, stop=None, stable=True):
+        from unittest.mock import Mock
+        samples = I if inventory else R
+        region = Region(BASE, 4 * MAX_COHORT_SPAN, 0x1000, 0x04, 0x20000)
+        verified = [[(BASE + offset, region) for offset in rows] for rows in offsets]
+        model = Evidence(samples, [region], inventory_evidence=inventory)
+        model.candidates = [{pos:(reg, 0) for pos, reg in rows} for rows in verified]
+        model.hits = [len(c) for c in model.candidates]
+        model.caps[0] = cap
+        counts = [int(stale), 0, 0, 0]
+        first = [list(reversed(rows)) for rows in verified] if drift else verified
+        model.verify = Mock(side_effect=[(first, counts), (verified, counts)])
+        complete = coverage == 10000 and not stop
+        scan = dict(coverage_complete=complete, eligible_map_stable=stable if complete else None,
+                    read_bytes=coverage, eligible_bytes=10000, eligible_regions=2,
+                    regions_completed=2 if complete else 1, skipped_changed_regions=0 if complete else 1,
+                    stop=stop or ('address-space-end' if complete else 'region-map-changed'))
+        backend = Mock(spec=[])
+        with patch('lattice_observe.checked_map', return_value=(region,)), \
+             patch('lattice_observe.scan_pass', return_value=scan), \
+             patch('lattice_observe.Evidence', return_value=model):
+            report = run_record_lattice(backend, None, samples, inventory_evidence=inventory,
+                                        neighbor_codes=['AABB'] if neighbors else None)
+        self.assertEqual(backend.mock_calls, [])
+        self.assertEqual(model.verify.call_count, 2 if inventory else 1)
+        self.assertFalse(report['live_layout_verified'])
+        self.assertEqual(report['inventory'], 'unverified')
+        return report
+
+    @staticmethod
+    def outlier(stride=144):
+        far = (MAX_COHORT_SPAN // stride + 8) * stride
+        return [[far, 0], [stride], [2 * stride], [3 * stride]]
+
+    def undecidable(self, report, reason):
+        self.assertIsNone(report['lattice_groups'])
+        assessment = report['spacing_assessment']
+        self.assertEqual(assessment['status'], 'undecidable')
+        self.assertIn(reason, assessment['reasons'])
+        for claim in ('stride_verified', 'absence_verified', 'global_uniqueness_verified'):
+            self.assertIs(assessment[claim], False)
+        if 'evidence_status' in report:
+            self.assertEqual(report['evidence_status'], 'withheld')
+            self.assertIn(reason, report['withheld_reasons'])
+
+    def test_far_outlier_preserves_only_a_local_lower_bound(self):
+        for stride in (136, 144):
+            for inventory in (True, False):
+                with self.subTest(stride=stride, inventory=inventory):
+                    report = self.fixture(self.outlier(stride), inventory=inventory)
+                    self.undecidable(report, 'oversized-cohort')
+                    self.assertEqual(report['local_positive_cohorts'], {
+                        'scope':'positive-local-co-location-only', 'global_uniqueness_verified':False,
+                        'rows':[{'spacing_hypothesis_bytes':stride, 'observed_full_cohorts_lower_bound':1}]})
+                    self.assertIsNone(report.get('partial_positive_cohorts'))
+
+    def test_outlier_before_local_group_and_inclusive_span(self):
+        with patch('lattice_observe.MAX_COHORT_SPAN', 3 * 144):
+            report = self.fixture([[0, 8*144], [9*144], [10*144], [11*144]])
+            self.undecidable(report, 'oversized-cohort')
+            self.assertEqual(report['local_positive_cohorts']['rows'][0]['spacing_hypothesis_bytes'], 144)
+        with patch('lattice_observe.MAX_COHORT_SPAN', 3 * 144 - 1):
+            report = self.fixture([[0, 8*144], [9*144], [10*144], [11*144]])
+            self.undecidable(report, 'oversized-cohort')
+            self.assertIsNone(report['local_positive_cohorts'])
+
+    def test_shared_tuple_cannot_select_spacing_or_authorize_neighbors(self):
+        from math import lcm
+        spacing = lcm(136, 144)
+        shared = [[i * spacing] for i in range(4)]
+        for inventory, coverage in ((True, 10000), (True, 9500), (False, 10000)):
+            with self.subTest(inventory=inventory, coverage=coverage):
+                report = self.fixture(shared, inventory=inventory, neighbors=not inventory, coverage=coverage)
+                self.undecidable(report, 'multiple-supported-spacings')
+                key = 'partial_positive_cohorts' if coverage < 10000 else 'local_positive_cohorts'
+                self.assertEqual(report[key]['rows'], [
+                    {'spacing_hypothesis_bytes':s, 'observed_full_cohorts_lower_bound':1} for s in (136, 144)])
+                if not inventory:
+                    for group in report['neighbors']['groups']:
+                        self.assertEqual(group['status'], 'withheld')
+                        self.assertEqual(group['positions_checked'], 0)
+                        self.assertEqual(group['candidate_fields'], [])
+
+    def test_distinct_full_groups_do_not_rank_spacings_by_adjacency(self):
+        # Separate cohorts, with only the first exhibiting direct adjacency.
+        report = self.fixture([[i*136, 2048 + i*2*144] for i in range(4)])
+        self.undecidable(report, 'multiple-supported-spacings')
+        self.assertEqual(len(report['local_positive_cohorts']['rows']), 2)
+
+    def test_oversized_recovery_does_not_authorize_neighbors(self):
+        report = self.fixture(self.outlier(), inventory=False, neighbors=True)
+        self.undecidable(report, 'oversized-cohort')
+        for group in report['neighbors']['groups']:
+            self.assertEqual(group['reason'], 'oversized-cohort')
+            self.assertEqual(group['positions_checked'], 0)
+            self.assertEqual(group['candidate_fields'], [])
+
+    def test_no_subset_selection_or_duplicate_window_counting(self):
+        for duplicate in (True, False):
+            offsets = self.outlier()
+            if duplicate:
+                offsets[0].append(4*144)
+            else:
+                far = offsets[0][0]
+                for i in range(1,4):
+                    offsets[i].append(far + i*144)
+            for coverage in (10000, 9500):
+                report = self.fixture(offsets, coverage=coverage)
+                self.undecidable(report, 'ambiguous-local-window')
+                self.assertIsNone(report['partial_positive_cohorts'])
+                self.assertIsNone(report['local_positive_cohorts'])
+
+    def test_no_positive_without_in_span_witness(self):
+        offsets = self.outlier()
+        offsets[0].pop()
+        report = self.fixture(offsets)
+        self.undecidable(report, 'oversized-cohort')
+        self.assertIsNone(report['local_positive_cohorts'])
+
+    def test_partial_gates_and_double_recheck_still_control_recovery(self):
+        accepted = self.fixture(self.outlier(), coverage=9500)
+        self.undecidable(accepted, 'oversized-cohort')
+        self.assertIsNone(accepted['local_positive_cohorts'])
+        self.assertEqual(accepted['partial_positive_cohorts']['rows'],
+                         [{'spacing_hypothesis_bytes':144, 'observed_full_cohorts_lower_bound':1}])
+        for options in [dict(coverage=9499), dict(stable=False), dict(coverage=9500, stop='byte-budget'),
+                        dict(coverage=9500, cap=True), dict(stale=True), dict(drift=True), dict(cap=True)]:
+            with self.subTest(options=options):
+                report = self.fixture(self.outlier(), **options)
+                self.assertEqual(report['spacing_assessment']['status'], 'withheld')
+                self.assertIsNone(report['lattice_groups'])
+                self.assertIsNone(report['partial_positive_cohorts'])
+                self.assertIsNone(report['local_positive_cohorts'])
+
+    def test_maximum_bounded_input_reports_ambiguity_without_expanding_tuples(self):
+        # Two widely separated runs with many duplicate controls, all in one residue.
+        far = self.outlier()[0][0]
+        rows = [[(i*4 + j)*144 + (far if i >= MAX_HEADERS//2 else 0)
+                 for i in range(MAX_HEADERS)] for j in range(4)]
+        report = self.fixture(rows)
+        self.undecidable(report, 'ambiguous-local-window')
+        self.assertIsNone(report['local_positive_cohorts'])
+
+    def test_small_windows_agree_with_exhaustive_tuple_count(self):
+        from itertools import product
+        from lattice_observe import _window_support
+        for n in (3, 4):
+            with patch('lattice_observe.MAX_COHORT_SPAN', n):
+                for order in product(range(n), repeat=n+2):
+                    options = [[i for i, label in enumerate(order) if label == j] for j in range(n)]
+                    full = sum(max(row) - min(row) <= n for row in product(*options))
+                    expected = ('inconclusive', 'supported', 'ambiguous')[min(full, 2)]
+                    self.assertEqual(_window_support(list(zip(order, range(len(order)))), n), expected)
+
+    def test_ordinary_single_spacing_with_incomplete_acquisition_cannot_enable_neighbors(self):
+        for options in (dict(coverage=9500), dict(stable=False), dict(stale=True)):
+            report = self.fixture([[i*136] for i in range(4)], inventory=False, neighbors=True, **options)
+            self.assertIsNone(report['lattice_groups'])
+            self.assertEqual(report['spacing_assessment']['status'], 'withheld')
+            self.assertIsNone(report['local_positive_cohorts'])
+            for group in report['neighbors']['groups']:
+                self.assertEqual(group['status'], 'withheld')
+                self.assertEqual(group['positions_checked'], 0)
+
+    def test_candidate_budget_and_three_anchor_case(self):
+        region = Region(BASE, 4 * MAX_COHORT_SPAN, 0x1000, 0x04, 0x20000)
+        rows = [[(BASE+offset, region) for offset in offsets] for offsets in self.outlier()[:3]]
+        self.assertEqual(summarize_lattice(rows, 3)[1]['supported_windows'], 1)
+        rows[0] = [(BASE + i*144, region) for i in range(MAX_HEADERS+1)]
+        with self.assertRaises(AnchorError):
+            summarize_lattice(rows, 3)
+        with self.assertRaises(AnchorError):
+            summarize_lattice(rows[1:], 3)
