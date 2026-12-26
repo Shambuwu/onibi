@@ -2,6 +2,14 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.50 — carried inventory hypothesis with duplicate model examples
+
+A new fixed `record-inventory` diagnostic takes two explicitly known equipped weapon controls and two independently visible, declared unequipped carried weapon examples. It accepts zero familiarity for unequipped examples and repeated catalogue codes only when their independently observed level/familiarity tuples differ. Exact identical tuples cannot distinguish instances and are rejected; byte-reversed code collisions remain rejected. The existing bounded four-anchor scan and 136/144 spacing comparison are reused, with twice-rechecked candidate headers. Incomplete/unstable coverage, capped, stale or changing candidates withhold the lattice comparison. Locations are user declarations, not game-read ownership. A full four-anchor cohort can support a spacing hypothesis, but it does not prove a record array, inventory count, equipped slots, or ownership. Matching locations are never counted as items.
+
+    Onibi.exe diagnostic-session --measurement record-inventory --offline --expected-build <sha256> --expected-size <bytes> --session-dir C:\Dev\Onibi\diagnostic-016 --record-a "A1B2|123|234" --record-b "C3D4|124|235" --record-c "A1B2|80|0" --record-d "E5F6|81|0"
+
+Fictional example; substitute independently visible actual weapons and source-backed codes. No unknown bytes or addresses are emitted. No game writes, automatic game interactions or new refresh operation. Synthetic fixture differentiates the equipped-only control pair from a four-example candidate cohort with a repeated model and zero familiarity.
+
 ## v0.1.49 — controlled equipment model transition evidence
 
 An optional `--equipment-swap "melee_1|BEEF"` on the existing equipment-preview session predeclares exactly one distinct alternate model code for a known role before any observation. Use the actual known code, not this fictional example. No new input is accepted from refresh requests. The first measurement needs complete stable discovery; manually equip the declared alternative, then click **Read game again** in the equipment window. After measurement two, manually restore the original model and request the last measurement. The same pinned candidate position must show the exact alternate and then original model; other roles' header fields must match baseline and the restored role's fields must match baseline exactly. Each refresh double-checks only the original bounded 16-byte header positions and original region. Any mismatch, unexpected change or incomplete baseline permanently withholds the experiment instead of scanning again. The viewer identifies the fixed next step and accepts only the predeclared sequence; optional display labels may include the alternate model.

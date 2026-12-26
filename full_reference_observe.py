@@ -103,17 +103,17 @@ def bind_game_full_reference(backend,a,b,expected_sha256,expected_size,*,select_
         if a is not None or b is not None:raise AnchorError("Topology takes only exact record anchors")
         def observe(backend,handle,a,b,progress=None):
             return run_record_topology(backend,handle,record_a,record_b,progress=(lambda read,total:progress("record-topology",read,total)) if progress else None)
-    elif preset in ("record-lattice","record-neighbors"):
-        from lattice_observe import run_record_lattice,validate_samples
+    elif preset in ("record-lattice","record-neighbors","record-inventory"):
+        from lattice_observe import run_record_lattice,validate_samples,validate_inventory_samples
         samples=(record_a,record_b,record_c) if record_d is None else (record_a,record_b,record_c,record_d)
-        validate_samples(samples)
+        (validate_inventory_samples if preset=="record-inventory" else validate_samples)(samples)
         if preset=="record-neighbors":
             from neighbor_observe import validate_codes
             validate_codes(samples,neighbor_codes)
         elif neighbor_codes is not None:raise AnchorError("Neighbor codes require record-neighbors")
         if a is not None or b is not None:raise AnchorError("Lattice takes only exact known record anchors")
         def observe(backend,handle,a,b,progress=None):
-            return run_record_lattice(backend,handle,samples,progress=(lambda read,total:progress(preset,read,total)) if progress else None,neighbor_codes=neighbor_codes)
+            return run_record_lattice(backend,handle,samples,progress=(lambda read,total:progress(preset,read,total)) if progress else None,neighbor_codes=neighbor_codes,inventory_evidence=preset=="record-inventory")
     elif preset=="equipment-preview":
         from equipment_observe import EquipmentPreviewSession,parse_models,parse_swap
         parse_swap(equipment_swap,parse_models(equipment_models))
@@ -124,7 +124,7 @@ def bind_game_full_reference(backend,a,b,expected_sha256,expected_size,*,select_
             if retained_session is None:retained_session=EquipmentPreviewSession(backend,handle,equipment_models,swap=equipment_swap)
             return retained_session.measure(progress=(lambda read,total:progress("equipment-preview",read,total)) if progress else None)
     else: raise AnchorError("Unknown fixed measurement preset")
-    if (preset not in ("record-topology","record-lattice","record-neighbors","equipment-preview") and a.name==b.name) or not isinstance(expected_sha256,str) or not re.fullmatch(r"[a-f0-9]{64}",expected_sha256) or type(expected_size) is not int or expected_size<=0:
+    if (preset not in ("record-topology","record-lattice","record-neighbors","record-inventory","equipment-preview") and a.name==b.name) or not isinstance(expected_sha256,str) or not re.fullmatch(r"[a-f0-9]{64}",expected_sha256) or type(expected_size) is not int or expected_size<=0:
         raise AnchorError("Two distinct anchors and exact expected disk fingerprint required")
     pid=select_game(backend.processes())
     with backend.open(pid,query_regions=True) as handle:

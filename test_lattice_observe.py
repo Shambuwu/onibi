@@ -69,3 +69,61 @@ class LatticeTests(unittest.TestCase):
             self.assertEqual(result,0)
             manifest=json.loads((target/'session.json').read_text());data=json.loads((target/'result-1.json').read_text());closed=json.loads((target/'closed.json').read_text())
             self.assertEqual(manifest['measurement'],'record-lattice-header');self.assertEqual(data['status'],'record-lattice-observation');self.assertEqual(data['session'],manifest['session']);self.assertEqual(data['sequence'],1);self.assertEqual(closed['session'],manifest['session']);self.assertEqual(closed['measurements'],1);self.assertEqual(data['lattice_groups'][0]['all_anchor_cohorts'],1);self.assertFalse(data['live_layout_verified'])
+
+# Distinct visible items, but a repeated catalogue model. New unequipped
+# examples may have zero familiarity. These are fictional fixture values.
+I=(RecordSample('A1B2',123,234),RecordSample('C3D4',124,235),
+   RecordSample('A1B2',80,0),RecordSample('E5F6',81,0))
+
+class InventoryEvidenceBackend(Backend):
+    def __init__(self):
+        super().__init__();self.data[:]=b'\0'*len(self.data)
+        for i,s in enumerate(I[:2]):self.put(128+i*136,s,s.familiarity*100+11)
+        for i,s in enumerate(I):self.put(2048+i*144,s,s.familiarity*100)
+
+class InventoryEvidenceTests(unittest.TestCase):
+    def test_unequipped_duplicate_model_distinct_tuple_and_zero(self):
+        r=run_record_lattice(InventoryEvidenceBackend(),None,I,now=lambda:0,inventory_evidence=True)
+        self.assertEqual(r['status'],'record-inventory-observation');self.assertEqual(r['evidence_status'],'complete-observed-map')
+        self.assertEqual([x['rechecked'] for x in r['candidate_counts']],[2,2,1,1])
+        self.assertEqual([g['all_anchor_cohorts'] for g in r['lattice_groups']],[0,1])
+        self.assertEqual(r['lattice_groups'][1]['single_candidate_per_anchor_full_cohorts'],1)
+        self.assertEqual([s['declared_location'] for s in r['declared_samples']],['equipped-control']*2+['unequipped-carried-example']*2)
+        self.assertFalse(r['live_layout_verified']);self.assertEqual(r['inventory'],'unverified')
+
+    def test_same_exact_signature_rejected(self):
+        from lattice_observe import validate_inventory_samples
+        for samples in (I[:2]+(I[0],I[3]),I[:3]+(I[2],),(I[0],RecordSample('A1B2',88,222),I[2],I[3]),I[:3]+(RecordSample('B2A1',89,0),)):
+            with self.assertRaises(AnchorError):validate_inventory_samples(samples)
+
+    def test_existing_lattice_still_rejects_duplicate_and_zero(self):
+        with self.assertRaises(AnchorError):run_record_lattice(InventoryEvidenceBackend(),None,I,now=lambda:0)
+
+    def test_incomplete_coverage_withholds(self):
+        r=run_record_lattice(InventoryEvidenceBackend(),None,I,now=lambda:0,budget=4096,inventory_evidence=True)
+        self.assertEqual(r['evidence_status'],'withheld');self.assertIsNone(r['lattice_groups'])
+        self.assertIn('incomplete-or-unstable-map',r['withheld_reasons'])
+
+    def test_stale_exact_anchor_withholds(self):
+        b=InventoryEvidenceBackend();old=b.read_exact
+        def read(h,a,n):
+            if a==BASE+2048+2*144 and n==16:struct.pack_into('<I',b.data,2048+2*144+12,1)
+            return old(h,a,n)
+        b.read_exact=read;r=run_record_lattice(b,None,I,now=lambda:0,inventory_evidence=True)
+        self.assertEqual(r['evidence_status'],'withheld');self.assertIn('stale-candidates',r['withheld_reasons']);self.assertIsNone(r['lattice_groups'])
+
+    def test_complete_cli_session_writes_aggregate(self):
+        import onibi,diagnostic_session
+        real=diagnostic_session.run_session
+        def stop(_):raise KeyboardInterrupt
+        def session(*a,**kw):
+            kw.update(now=lambda:0,sleep=stop,report=lambda _:None);return real(*a,**kw)
+        with tempfile.TemporaryDirectory() as tmp:
+            target=Path(tmp)/'inventory-evidence'
+            args=['diagnostic-session','--measurement','record-inventory','--offline','--expected-build','a'*64,'--expected-size','1','--session-dir',str(target)]
+            for label,sample in zip('abcd',I):
+                args.extend(['--record-'+label,f'{sample.catalog_code}|{sample.level}|{sample.familiarity}'])
+            with patch.object(onibi,'WinReadOnly',return_value=InventoryEvidenceBackend()),patch.object(onibi,'select_game',return_value=7),patch.object(onibi,'fingerprint_file',return_value={'executable_sha256':'a'*64,'executable_size':1}),patch.object(diagnostic_session,'run_session',side_effect=session):
+                self.assertEqual(onibi.main(args),0)
+            m=json.loads((target/'session.json').read_text());d=json.loads((target/'result-1.json').read_text())
+            self.assertEqual(m['measurement'],'record-inventory-header');self.assertEqual(d['session'],m['session']);self.assertEqual(d['status'],'record-inventory-observation');self.assertEqual(d['lattice_groups'][1]['all_anchor_cohorts'],1)
