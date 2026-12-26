@@ -51,3 +51,40 @@ class EquipmentViewTests(unittest.TestCase):
     def test_bad_labels(self):
         for labels in (['BAD|x'],['A001|x','a001|y'],['A001|bad\nname']):
             with self.assertRaises(ViewError):parse_labels(labels)
+
+class EquipmentRefreshButtonTests(unittest.TestCase):
+    fixture=EquipmentViewTests.fixture
+    def active_fixture(self,tmp):
+        # A full genuine manifest shape from the fixed diagnostic protocol.
+        f,d=self.fixture(tmp)
+        manifest=json.loads((f.path/'session.json').read_text());manifest.update(operation='refresh',session_seconds=900,minimum_seconds_between_starts=120)
+        (f.path/'session.json').write_text(json.dumps(manifest));f.publish('result-1.json',d)
+        return f,d
+    def test_explicit_request_writes_exact_protocol_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f,d=self.active_fixture(tmp);v=EquipmentView(f.path);self.assertTrue(v.read()['can_request_refresh'])
+            self.assertFalse((f.path/'request-2.json').exists()) # reading never requests
+            self.assertEqual(v.request_refresh(),{'status':'requested','sequence':2});self.assertTrue(f.request(2))
+            self.assertEqual(json.loads((f.path/'request-2.json').read_text()),{'session':f.token,'operation':'refresh','sequence':2})
+            self.assertFalse(v.read()['can_request_refresh'])
+            with self.assertRaises(ViewError):v.request_refresh()
+            self.assertFalse((f.path/'request-3.json').exists())
+    def test_closed_and_expired_disable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f,d=self.active_fixture(tmp);v=EquipmentView(f.path);self.assertFalse(v.read(now=lambda:time.time()+901)['can_request_refresh']);f.publish('closed.json',{'version':'0.1.46','session':f.token,'measurements':1});self.assertFalse(v.read()['can_request_refresh'])
+            with self.assertRaises(ViewError):v.request_refresh()
+    def test_old_45_discovery_only_no_refresh(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f,d=self.fixture(tmp);m=json.loads((f.path/'session.json').read_text());m.update(version='0.1.45',operation='refresh',session_seconds=900,minimum_seconds_between_starts=120);(f.path/'session.json').write_text(json.dumps(m));d['version']='0.1.45';f.publish('result-1.json',d);v=EquipmentView(f.path);self.assertFalse(v.read()['can_request_refresh'])
+            with self.assertRaises(ViewError):v.request_refresh()
+    def test_newest_response_allows_only_next_fixed_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f,d=self.active_fixture(tmp);v=EquipmentView(f.path);v.request_refresh();f.publish('result-2.json',{**d,'sequence':2,'measurement_kind':'pinned-cohort-refresh','preview_status':'candidate-fields-observed-pinned-refresh','scan':None,'discovery_scan':d['scan'],'refresh_read_bytes':320});self.assertTrue(v.read()['can_request_refresh']);self.assertEqual(v.request_refresh()['sequence'],3);self.assertTrue(f.request(3))
+    def test_existing_request_symlink_no_overwrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f,d=self.active_fixture(tmp);external=Path(tmp)/'outside';external.write_text('leave alone')
+            try:(f.path/'request-2.json').symlink_to(external)
+            except OSError:self.skipTest('No symlink support')
+            v=EquipmentView(f.path);self.assertFalse(v.read()['can_request_refresh'])
+            with self.assertRaises(ViewError):v.request_refresh()
+            self.assertEqual(external.read_text(),'leave alone')
