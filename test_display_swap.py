@@ -79,6 +79,19 @@ class DisplaySwapTests(unittest.TestCase):
             self.assertFalse(out["comparison_target_verified"])
             self.assertIsNone(out["recommendation"])
 
+    def test_membership_labels_do_not_change_swap_review(self):
+        d=self.evidence()
+        first=O({"text":"Fictional Guard","kind":"named-set","completeness":"complete"}).to_dict()
+        second=O({"text":"Other Guar","kind":"unknown","completeness":"clipped"}).to_dict()
+        d["items"][self.old.instance_id]["membership_display"]=first
+        d["items"][self.new.instance_id]["membership_display"]=second
+        base=compare_swap(self.snap,self.slot,self.candidate)
+        r=compare_swap(self.snap,self.slot,self.candidate,display_document=d)
+        display=r.pop("display_evidence")
+        self.assertEqual(r,base)
+        self.assertEqual(display["membership_display"],{"before":first,"after":second,"status":"separate-label-observations"})
+        self.assertIsNone(display["recommendation"])
+
     def test_empty_slot_has_no_current_value_or_delta(self):
         out=compare_swap(self.snap,Slot.MELEE_2,self.candidate,display_document=self.evidence())["display_evidence"]
         self.assertEqual(out["status"],"no-current-item")
