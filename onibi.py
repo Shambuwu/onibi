@@ -35,7 +35,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.77"
+VERSION = "0.1.78"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -687,7 +687,7 @@ def familiarity_self_test(backend):
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "inventory-diff", "inventory-diff-demo", "inventory-stock-template", "inventory-stock-audit", "inventory-stock-demo", "inventory-capture-template", "inventory-capture-audit", "item-display-template", "item-display-audit", "inventory-capture-links-template", "inventory-capture-diff", "role-mapping-template", "role-mapping-audit", "catalogue-inspect", "catalogue-audit", "catalogue-code-template", "catalogue-demo", "effect-catalogue-inspect", "effect-catalogue-audit", "effect-code-template", "gear-demo", "gear-check", "gear-compare-demo", "gear-compare", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "core-fusion-demo", "core-fusion-check", "build-brief-demo", "build-brief-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "forge-options-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "full-reference-observe", "locale-key-observe", "scaled-record-self-test", "_scaled_record_fixture", "diagnostic-session", "equipment-view", "equipment-view-self-test", "familiarity-session", "familiarity-self-test", "_familiarity_fixture", "diagnostic-session-self-test", "reference-self-test", "full-reference-self-test", "locale-key-self-test", "_locale_fixture", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "inventory-diff", "inventory-diff-demo", "inventory-stock-template", "inventory-stock-audit", "inventory-stock-demo", "inventory-capture-template", "inventory-capture-audit", "item-display-template", "item-display-audit", "inventory-capture-links-template", "inventory-capture-diff", "role-mapping-template", "role-mapping-audit", "catalogue-inspect", "catalogue-audit", "catalogue-code-template", "catalogue-demo", "effect-catalogue-inspect", "effect-catalogue-audit", "effect-code-template", "gear-demo", "gear-context-template", "gear-check", "gear-compare-demo", "gear-compare", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "core-fusion-demo", "core-fusion-check", "build-brief-demo", "build-brief-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "forge-options-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "full-reference-observe", "locale-key-observe", "scaled-record-self-test", "_scaled_record_fixture", "diagnostic-session", "equipment-view", "equipment-view-self-test", "familiarity-session", "familiarity-self-test", "_familiarity_fixture", "diagnostic-session-self-test", "reference-self-test", "full-reference-self-test", "locale-key-self-test", "_locale_fixture", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
     p.add_argument("--stock-evidence",help="Explicit local same-revision stock evidence JSON")
     p.add_argument("--after-inventory",help="Newer explicit local inventory or capture JSON for comparison")
@@ -695,6 +695,7 @@ def main(argv=None) -> int:
     p.add_argument("--role-map",help="Explicit local confirmed role declaration JSON")
     p.add_argument("--preview-language",help="Independently declared preview language tag")
     p.add_argument("--capture-language",help="Independently declared capture language tag")
+    p.add_argument("--gear-context",help="Explicit exact-revision gear context file for gear-check, gear-compare or companion-capture")
     p.add_argument("--item-display",help="Explicit same-revision item display observation JSON")
     p.add_argument("--after-item-display",help="Explicit newer capture display sidecar for inventory-capture-diff")
     p.add_argument("--capture-links",help="Explicit local confirmed one-to-one links JSON for inventory-capture-diff")
@@ -790,8 +791,8 @@ def main(argv=None) -> int:
     elif any(v is not None for v in cat_args):
         p.error("Catalogue options require catalogue-inspect or catalogue-audit")
     if args.command=="gear-compare" or args.compare_slot is not None or args.candidate_id is not None:
-        if args.command not in ("gear-compare","companion-capture") or args.compare_slot is None or args.candidate_id is None:
-            p.error("gear-compare requires --compare-slot and --candidate-id; optional pair for companion-capture")
+        if args.command not in ("gear-compare","companion-capture","gear-context-template") or args.compare_slot is None or args.candidate_id is None:
+            p.error("gear-compare requires --compare-slot and --candidate-id; optional pair for companion-capture or gear-context-template")
     comparison=(Slot(args.compare_slot),args.candidate_id) if args.compare_slot is not None else None
     if (args.record_c is not None or args.record_d is not None) and args.measurement not in ("record-lattice","record-neighbors","record-inventory"):
         p.error("Third/fourth record only permitted for lattice or neighbor measurement")
@@ -808,6 +809,11 @@ def main(argv=None) -> int:
         p.error("--session-dir is required for a diagnostic-session or familiarity-session")
     if (args.command=="gear-plan-multi") != (args.goal is not None):
         p.error("Repeat --goal for gear-plan-multi only")
+    if args.gear_context is not None:
+        if args.command not in ("gear-check","gear-compare","companion-capture"):
+            p.error("--gear-context requires gear-check, gear-compare or companion-capture")
+        if any(x is not None for x in (args.set_tier,args.set_reducer,args.weight_preview,args.after_weight_preview)):
+            p.error("Use a gear context file or one-shot gear flags, not both")
     if args.set_tier is not None and args.command not in ("gear-check","gear-compare"):
         p.error("--set-tier requires gear-check or gear-compare")
     if args.set_reducer is not None and args.command not in ("gear-check","gear-compare","gear-plan","gear-plan-multi"):
@@ -1108,7 +1114,7 @@ def main(argv=None) -> int:
             p.error("gear-plan requires --set-kind, --set-id and --pieces")
     elif any(value is not None for value in target_args):
         p.error("Set goal options require gear-plan")
-    if (args.command in ("role-mapping-template", "role-mapping-audit", "inventory-capture-template", "inventory-capture-audit", "item-display-template", "item-display-audit", "inventory-capture-links-template", "inventory-capture-diff", "inventory-import", "inventory-diff", "inventory-stock-template", "inventory-stock-audit", "catalogue-audit", "catalogue-code-template", "effect-catalogue-audit", "effect-code-template", "gear-check", "gear-compare", "character-template", "gear-plan", "gear-plan-multi", "core-plan-check", "core-fusion-check", "build-brief-check", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-plan-check", "soul-batch-check", "soul-template", "soul-check", "forge-template", "forge-check", "forge-options-check", "remodel-template", "remodel-check", "companion-capture")) != (args.input_file is not None):
+    if (args.command in ("role-mapping-template", "role-mapping-audit", "inventory-capture-template", "inventory-capture-audit", "item-display-template", "item-display-audit", "inventory-capture-links-template", "inventory-capture-diff", "inventory-import", "inventory-diff", "inventory-stock-template", "inventory-stock-audit", "catalogue-audit", "catalogue-code-template", "effect-catalogue-audit", "effect-code-template", "gear-context-template", "gear-check", "gear-compare", "character-template", "gear-plan", "gear-plan-multi", "core-plan-check", "core-fusion-check", "build-brief-check", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-plan-check", "soul-batch-check", "soul-template", "soul-check", "forge-template", "forge-check", "forge-options-check", "remodel-template", "remodel-check", "companion-capture")) != (args.input_file is not None):
         p.error("Manual input commands require one local inventory file; other commands accept none")
     if args.command in ("companion-preview", "companion-self-test", "companion-capture","companion-capture-self-test"):
         from companion_window import launch_companion, CompanionError, self_test_capture
@@ -1118,7 +1124,7 @@ def main(argv=None) -> int:
                 result=self_test_capture(bundle=args.capture_bundle)
             elif args.command=="companion-capture":
                 model=CaptureModel(Path(args.input_file),Path(args.profile) if args.profile else None,
-                                   Path(args.loadout) if args.loadout else None,Path(args.progress) if args.progress else None,comparison,bundle=args.capture_bundle,display_path=Path(args.item_display) if args.item_display is not None else None,forge_path=Path(args.forge_options) if args.forge_options is not None else None,skill_path=Path(args.skills) if args.skills is not None else None)
+                                   Path(args.loadout) if args.loadout else None,Path(args.progress) if args.progress else None,comparison,bundle=args.capture_bundle,display_path=Path(args.item_display) if args.item_display is not None else None,forge_path=Path(args.forge_options) if args.forge_options is not None else None,skill_path=Path(args.skills) if args.skills is not None else None,gear_path=Path(args.gear_context) if args.gear_context is not None else None)
                 result=launch_companion(model=model)
             else:
                 result = launch_companion(self_test=args.command == "companion-self-test")
@@ -1271,7 +1277,7 @@ def main(argv=None) -> int:
         except InventoryError as e:
             print(json.dumps({"version":VERSION,"status":"invalid-manual-input","reason":str(e)}))
             return 2
-    if args.command in ("inventory-import", "inventory-diff", "inventory-stock-template", "inventory-stock-audit", "catalogue-audit", "catalogue-code-template", "effect-catalogue-audit", "effect-code-template", "gear-check", "gear-compare", "character-template", "gear-plan", "gear-plan-multi", "core-plan-check", "core-fusion-check", "build-brief-check", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-plan-check", "soul-batch-check", "soul-template", "soul-check", "forge-template", "forge-check", "forge-options-check", "remodel-template", "remodel-check"):
+    if args.command in ("inventory-import", "inventory-diff", "inventory-stock-template", "inventory-stock-audit", "catalogue-audit", "catalogue-code-template", "effect-catalogue-audit", "effect-code-template", "gear-context-template", "gear-check", "gear-compare", "character-template", "gear-plan", "gear-plan-multi", "core-plan-check", "core-fusion-check", "build-brief-check", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-plan-check", "soul-batch-check", "soul-template", "soul-check", "forge-template", "forge-check", "forge-options-check", "remodel-template", "remodel-check"):
         try:
             snapshot = read_manual_file(Path(args.input_file))
             if args.command in ("inventory-stock-template","inventory-stock-audit"):
@@ -1382,12 +1388,21 @@ def main(argv=None) -> int:
                 print(json.dumps({"version": VERSION, "status": "manual-gear-plan",
                                   "live_verified": False, "read_bytes": 0, "plan": plan}))
                 return 0
+            if args.command=="gear-context-template":
+                from gear_context import template
+                print(json.dumps(template(snapshot,comparison),indent=2))
+                return 0
             if args.command=="gear-compare":
                 from manual_inventory import read_json_document
                 profile=read_profile_file(Path(args.profile)) if args.profile else None
                 display_args = {"display_document":read_json_document(Path(args.item_display))} if args.item_display is not None else {}
                 tiers,confirmations=declared_set_context(snapshot,args.set_tier or (),args.set_reducer or ())
                 weight_previews=(parse_weight_preview(args.weight_preview),parse_weight_preview(args.after_weight_preview)) if args.weight_preview is not None else None
+                if args.gear_context is not None:
+                    from gear_context import parse_context
+                    context=parse_context(snapshot,read_json_document(Path(args.gear_context)),comparison)
+                    tiers,confirmations=context.tiers,context.confirmations
+                    weight_previews=(context.before,context.after) if context.after is not None else None
                 review=compare_swap(snapshot,*comparison,profile=profile,tiers=tiers,confirmations=confirmations,weight_previews=weight_previews,**display_args)
                 print(json.dumps({"version":VERSION,"status":"manual-gear-compare","live_verified":False,"read_bytes":0,"comparison":review}))
                 return 0
@@ -1410,9 +1425,15 @@ def main(argv=None) -> int:
             if args.command == "gear-check":
                 profile = read_profile_file(Path(args.profile)) if args.profile is not None else None
                 tiers,confirmations=declared_set_context(snapshot,args.set_tier or (),args.set_reducer or ())
+                weight=parse_weight_preview(args.weight_preview) if args.weight_preview is not None else None
+                if args.gear_context is not None:
+                    from gear_context import parse_context
+                    from manual_inventory import read_json_document
+                    context=parse_context(snapshot,read_json_document(Path(args.gear_context)))
+                    tiers,confirmations=context.tiers,context.confirmations
+                    weight=context.before
                 gear=analyze_gear(snapshot, profile=profile, tiers=tiers, confirmations=confirmations)
-                if args.weight_preview is not None:
-                    weight=parse_weight_preview(args.weight_preview)
+                if weight is not None:
                     gear["weight_review"]=weight.evaluate() if gear["slot_check"]=="slot-compatible" else {"status":"withheld","reason":gear["issue"]}
                 print(json.dumps({"version": VERSION, "status": "manual-gear-check",
                                   "live_verified": False, "read_bytes": 0,

@@ -11,6 +11,7 @@ from loadout_budget import read_loadout_file
 from progression import read_progress_file
 from build_brief import build_brief
 from gear_compare import compare_swap
+from gear_context import parse_context
 from item_display_stats import audit as audit_display
 from forge_options import evaluate_options_document
 from skill_plan import read_skill_file
@@ -107,6 +108,56 @@ def comparison_cards(result):
                 suffix=f"; +{len(rows)-2} more in full comparison" if len(rows)>2 else ""
                 cards.append(Card("Swap · "+key.title()+" effects",clean(lines+suffix,150),Pose.ALERT if key=="removed" else Pose.THINKING))
     return cards
+
+def _units_milli(v):
+    sign="-" if v<0 else ""
+    v=abs(v)
+    return sign+f"{v//1000}.{v%1000:03d}".rstrip("0").rstrip(".")
+
+
+def _bounds_text(bounds):
+    return str(bounds[0]) if bounds[0]==bounds[1] else f"{bounds[0]}–{bounds[1]}"
+
+
+def _weight_margin(bounds):
+    low,high=(_units_milli(x) for x in bounds)
+    return low if low==high else f"{low} to {high}"
+
+
+def gear_current_context_cards(checked,context):
+    cards=[]
+    for row in checked["tiers"]:
+        title=f"Set tier · {clean(row['id'],32)} ({row['required']})"
+        cards.append(Card(title,f"{row['status']}; effective pieces {_bounds_text(row['effective_pieces'])}. Actual activation unverified.",
+                          Pose.THINKING if row["status"]!="unknown" else Pose.ALERT))
+    if context.before is not None:
+        w=context.before.evaluate()
+        cards.append(Card("Agility · declared weight","Possible grade: "+"/".join(w["possible_grades"])+". Provisional, not game-verified.",Pose.THINKING if w["grade"] else Pose.ALERT))
+        for row in w["threshold_margins"]:
+            cards.append(Card(f"Weight headroom · {row['threshold_percent']}%",
+                              f"{_weight_margin(row['headroom_milli'])} weight units; {row['status']}. Negative is excess.",Pose.THINKING))
+    return cards
+
+
+def gear_swap_context_cards(swap):
+    if swap["status"]!="declared-swap-review":
+        return []
+    cards=[]
+    for row in swap.get("tier_review",{}).get("rows",()):
+        cards.append(Card(f"Swap tier · {clean(row['id'],32)} ({row['required']})",
+                          f"{row['transition']}; effective pieces {_bounds_text(row['before']['effective_pieces'])} → {_bounds_text(row['after']['effective_pieces'])}. Provisional.",
+                          Pose.ALERT if row["transition"] in ("estimated-loss","unknown") else Pose.THINKING))
+    w=swap.get("weight_review")
+    if w and w["status"]=="declared-weight-comparison":
+        cards.append(Card("Swap · Agility estimate",
+                          f"{'/'.join(w['before']['possible_grades'])} → {'/'.join(w['after']['possible_grades'])}; {w['grade_transition']}. Not game-verified.",
+                          Pose.ALERT if w["grade_transition"] in ("estimated-worse","uncertain") else Pose.THINKING))
+        for row in w["threshold_transitions"]:
+            cards.append(Card(f"Swap weight · {row['threshold_percent']}%",
+                              f"Headroom: {_weight_margin(row['before_headroom_milli'])} → {_weight_margin(row['after_headroom_milli'])}; {row['transition']}.",
+                              Pose.ALERT if row["transition"] in ("estimated-crossed-over","uncertain") else Pose.THINKING))
+    return cards
+
 
 def _display_value(obs):
     if obs is None:
@@ -283,18 +334,20 @@ def skill_cards(result):
 
 _NO_DISPLAY = object()
 _NO_FORGE = object()
+_NO_GEAR = object()
 
 
-def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=None,*,display_document=_NO_DISPLAY,forge_document=_NO_FORGE,skill_plan=None):
+def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=None,*,display_document=_NO_DISPLAY,forge_document=_NO_FORGE,skill_plan=None,gear_document=_NO_GEAR):
     if snapshot.before.source!=Source.MANUAL:
         raise InventoryError("Only explicit manual capture input is supported")
     display = audit_display(snapshot,display_document) if display_document is not _NO_DISPLAY else None
     forge = evaluate_options_document(forge_document,snapshot) if forge_document is not _NO_FORGE else None
     skills=skill_plan.evaluate(snapshot) if skill_plan is not None else None
+    context=parse_context(snapshot,gear_document,comparison) if gear_document is not _NO_GEAR else None
     brief=build_brief(snapshot,profile,budget,progress)
     if not snapshot.ready_for_comparison:
         return (Card("Capture incomplete","No equipment advice. Reload a complete matching capture.",Pose.ALERT),)
-    checked=analyze_gear(snapshot,profile=profile)
+    checked=analyze_gear(snapshot,profile=profile,**({"tiers":context.tiers,"confirmations":context.confirmations} if context is not None else {}))
     if checked["slot_check"]!=CheckState.COMPATIBLE.value:
         return (Card("Equipment check withheld","The supplied slots are inconsistent. No advice is shown.",Pose.ALERT),)
     by_id={i.instance_id:i for i in snapshot.items}
@@ -302,12 +355,18 @@ def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=Non
     cards=[Card("Local inventory",f"{len(snapshot.items)} declared items · {len(equipped)} equipped. Revision {clean(str(snapshot.before.revision),20)}. Not live.",Pose.IDLE)]
     if comparison is not None:
         options = {"display_document":display_document} if display is not None else {}
+        if context is not None:
+            options.update(context.swap_options())
         swap = compare_swap(snapshot,*comparison,profile=profile,**options)
         cards.extend(comparison_cards(swap))
+        if context is not None:
+            cards.extend(gear_swap_context_cards(swap))
         if display is not None:
             cards.extend(display_pair_cards(swap["display_evidence"]))
     if display is not None:
         cards.extend(display_summary_cards(display))
+    if context is not None:
+        cards.extend(gear_current_context_cards(checked,context))
     cards.extend(review_cards(brief))
     cards.extend(capacity_option_cards(brief))
     if forge is not None:
@@ -345,7 +404,7 @@ def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=Non
         cards.append(Card(clean(slot.value.replace("-"," ").title(),40),summary,pose))
     return tuple(cards)
 
-def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=None, comparison=None, *, display_document=_NO_DISPLAY, forge_document=_NO_FORGE,skill_plan=None):
+def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=None, comparison=None, *, display_document=_NO_DISPLAY, forge_document=_NO_FORGE,skill_plan=None,gear_document=_NO_GEAR):
     """Show declared evidence first; contradictory or partial stock cannot enable advice."""
     for auxiliary in (profile, budget, progress):
         if auxiliary is not None and (auxiliary.stamp != snapshot.before or auxiliary.stamp != snapshot.after):
@@ -355,6 +414,8 @@ def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=N
         evaluate_options_document(forge_document,snapshot)
     if skill_plan is not None:
         skill_plan.evaluate(snapshot)
+    if gear_document is not _NO_GEAR:
+        parse_context(snapshot,gear_document,comparison)
     consistent = report["declared_stock_and_inventory_consistent"]
     cards = [Card("Inventory capture evidence",
                   f"Revision {snapshot.before.revision} · {report['declared_inventory_rows']} declared gear rows. "
@@ -382,7 +443,7 @@ def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=N
                             f"{len(report['effects_unknown_for_items'])} items with unknown effects. No effect activation verified.",160),
                       Pose.THINKING))
     if consistent:
-        cards.extend(capture_cards(snapshot,profile,budget,progress,comparison,display_document=display_document,forge_document=forge_document,skill_plan=skill_plan))
+        cards.extend(capture_cards(snapshot,profile,budget,progress,comparison,display_document=display_document,forge_document=forge_document,skill_plan=skill_plan,gear_document=gear_document))
     elif display is not None:
         cards.extend(display_summary_cards(display))
     return tuple(cards)
@@ -396,7 +457,7 @@ class CaptureModel:
     """
     banner="ONIBI  /  LOCAL CAPTURE - NOT LIVE"
     next_label="Next card"
-    def __init__(self,path:Path,profile_path:Path|None=None,loadout_path:Path|None=None,progress_path:Path|None=None,comparison=None,*,bundle=False,display_path:Path|None=None,forge_path:Path|None=None,skill_path:Path|None=None):
+    def __init__(self,path:Path,profile_path:Path|None=None,loadout_path:Path|None=None,progress_path:Path|None=None,comparison=None,*,bundle=False,display_path:Path|None=None,forge_path:Path|None=None,skill_path:Path|None=None,gear_path:Path|None=None):
         self.path=path
         self.profile_path=profile_path
         self.loadout_path=loadout_path
@@ -406,6 +467,7 @@ class CaptureModel:
         self.display_path=display_path
         self.forge_path=forge_path
         self.skill_path=skill_path
+        self.gear_path=gear_path
         self._accepted=None
         self.cards=()
         self.index=0
@@ -440,8 +502,11 @@ class CaptureModel:
                 options["forge_document"]=forge_document
             skill_plan=read_skill_file(self.skill_path) if self.skill_path is not None else None
             options["skill_plan"]=skill_plan
+            gear_document=read_json_document(self.gear_path) if self.gear_path is not None else _NO_GEAR
+            if self.gear_path is not None:
+                options["gear_document"]=gear_document
             digest=hashlib.sha256(json.dumps([obj.to_dict() if obj is not None else None
-                                             for obj in (snapshot,profile,budget,progress,skill_plan)]+[_capture_fingerprint(document) if document is not None else None, display_document if self.display_path is not None else None, forge_document if self.forge_path is not None else None],sort_keys=True).encode("ascii")).digest()
+                                             for obj in (snapshot,profile,budget,progress,skill_plan)]+[_capture_fingerprint(document) if document is not None else None, display_document if self.display_path is not None else None, forge_document if self.forge_path is not None else None, gear_document if self.gear_path is not None else None],sort_keys=True).encode("ascii")).digest()
             if self._accepted is not None:
                 old,digest_old=self._accepted
                 if snapshot.before.identity!=old.identity:
