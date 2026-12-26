@@ -279,6 +279,7 @@ class ProducerEvidenceTests(unittest.TestCase):
         view = self.publish(self.reports())
         captured = (view.path/'result-1.json').stat().st_mtime
         self.assertTrue(view.read(now=lambda:captured+150)['can_request_refresh'])
+        self.assertTrue(view.read(now=lambda:captured-0.5)['can_request_refresh'])
         for delta in (151, -5):
             now = lambda: captured + delta
             self.assertFalse(view.read(now=now)['can_request_refresh'])
@@ -359,7 +360,7 @@ class ProducerEvidenceTests(unittest.TestCase):
                         if key in report:
                             del report[key]['probe_state'], report[key]['match_state']
                     snap = self.publish(reports, f'0.1.{revision}').read()
-                    self.assertTrue(snap.get('can_request_refresh'))
+                    self.assertTrue(snap.get('can_request_refresh'),str(snap))
                     if revision < 55 and mode == 'changed':
                         self.assertIn('unconfirmed', snap['detail'])
                         self.assertNotIn('map changed', snap['detail'])
