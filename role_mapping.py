@@ -14,7 +14,7 @@ from manual_inventory import _object, parse_json_bytes
 SOURCES = ('waist', 'legs')
 TARGETS = ('legs', 'feet')
 # The preview uses the producer version as its report schema identifier.
-PREVIEW_SCHEMAS = frozenset(('0.1.57', '0.1.58', '0.1.59','0.1.60','0.1.61'))
+PREVIEW_SCHEMAS = frozenset(('0.1.57', '0.1.58', '0.1.59','0.1.60','0.1.61','0.1.62'))
 MAPPING_SCHEMA = 1
 
 
@@ -80,6 +80,45 @@ def audit(document, **context):
             'binding': {k: v for k, v in expected.items() if k != 'confirmations'},
             'inventory_modified': False, 'live_verified': False,
             'scope': 'Label declarations only. No item identity, ownership or equipped slot inference.'}
+
+
+def context_from_files(session_dir, capture_path, *, preview_language, capture_language):
+    """Bind explicit label declarations to a closed, validated historical report.
+
+    Language agreement is independently declared, not inferred from game data.
+    No game access, refresh requests, item identity or slot mapping.
+    """
+    import hashlib
+    from pathlib import Path
+    from equipment_view import EquipmentView
+    from manual_inventory import read_json_file_bytes, parse_manual_bytes
+
+    if preview_language != capture_language:
+        raise InventoryError("Declared preview and capture languages differ")
+    try:
+        view = EquipmentView(Path(session_dir))
+        result = view.read()
+    except (OSError, ValueError, RuntimeError, TypeError):
+        raise InventoryError("Historical preview session invalid") from None
+    sequence = result.get("sequence")
+    if (not view.closed or type(sequence) is not int or sequence not in view.report_raw_digests
+            or result["status"] not in ("candidate-fields-observed", "candidate-fields-observed-partial-scan",
+                                         "candidate-fields-observed-pinned-refresh")
+            or any(row["code"] is None or row["level"] is None for row in result["rows"]
+                   if row["role"] in ("Waist", "Legs"))
+            or len(result.get("rows", [])) != len(ROLES)):
+        raise InventoryError("Closed validated preview with both declared candidate roles required")
+    raw = read_json_file_bytes(Path(capture_path))
+    snapshot = parse_manual_bytes(raw)
+    if view.build is None or snapshot.before.build_sha256 != view.build.get("executable_sha256"):
+        raise InventoryError("Explicit capture and preview build fingerprints differ")
+    context = dict(preview_version=view.manifest["version"], build_sha256=snapshot.before.build_sha256,
+                   language=preview_language, report_sequence=sequence, capture_revision=snapshot.before.revision,
+                   report_sha256=view.report_raw_digests[sequence],
+                   capture_sha256=hashlib.sha256(raw).hexdigest())
+    # Validate context vocabulary and schema pair before returning.
+    template(**context)
+    return context
 
 
 def audit_bytes(data, **context):
