@@ -164,6 +164,41 @@ class CaptureComparisonTests(unittest.TestCase):
         self.assertEqual(row["status"],"conflicting-declared-identity")
         self.assertEqual(row["changed_fields"],[]);self.assertIsNone(row["location_transition"])
 
+    def test_links_reject_same_revision_replaced_inventory_or_sidecar(self):
+        from inventory_capture import links_template, compare
+        for field in ("level", "location", "effect"):
+            before, after = self.pair()
+            links = links_template(before, after)
+            links["confirmed_links"] = [{"before_id":self.a.instance_id,"after_id":self.a.instance_id}]
+            if field == "level":
+                after["inventory"]["items"][0]["level"] = obs(42)
+            elif field == "location":
+                after["stock"]["gear_locations"][self.b.instance_id] = obs("carried")
+            else:
+                after["effects"]["rows"][self.a.instance_id][0]["observation"]["value"]["code"] = "ABCD"
+                after["effects"]["rows"][self.a.instance_id][0]["observation"]["value"]["order"] = "unknown"
+            # Every edit still passes the independent bundle audit.
+            audit(after)
+            with self.assertRaisesRegex(InventoryError, "Capture contents changed"):
+                compare(before, after, links)
+
+    def test_links_fingerprint_is_format_independent_and_required(self):
+        from inventory_capture import links_template, compare
+        before, after = self.pair()
+        links = links_template(before, after)
+        self.assertEqual(links["capture_link_schema_version"], 2)
+        self.assertNotEqual(links["before_capture_sha256"], links["after_capture_sha256"])
+        reformatted = json.loads(json.dumps(before, indent=3, sort_keys=True))
+        self.assertEqual(compare(before, after, links), compare(reformatted, after, links))
+        old = dict(links, capture_link_schema_version=1)
+        old.pop("before_capture_sha256")
+        old.pop("after_capture_sha256")
+        with self.assertRaises(InventoryError):
+            compare(before, after, old)
+        links["before_capture_sha256"] = links["after_capture_sha256"]
+        with self.assertRaisesRegex(InventoryError, "Capture contents changed"):
+            compare(before, after, links)
+
     def test_cli_links_and_comparison(self):
         from inventory_capture import links_template
         before,after=self.pair()
@@ -178,3 +213,8 @@ class CaptureComparisonTests(unittest.TestCase):
             result=run(["inventory-capture-diff",str(p),"--after-inventory",str(q),"--capture-links",str(k)])
             self.assertEqual(result.returncode,0,result.stderr+result.stdout)
             self.assertEqual(json.loads(result.stdout)["comparison"]["confirmed_links"],[])
+            after["inventory"]["items"][0]["level"] = obs(42)
+            q.write_text(json.dumps(after),encoding="utf-8")
+            result=run(["inventory-capture-diff",str(p),"--after-inventory",str(q),"--capture-links",str(k)])
+            self.assertEqual(result.returncode,2,result.stderr+result.stdout)
+            self.assertIn("Capture contents changed",json.loads(result.stdout)["reason"])
