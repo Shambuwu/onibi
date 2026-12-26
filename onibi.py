@@ -34,7 +34,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.65"
+VERSION = "0.1.66"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -764,8 +764,8 @@ def main(argv=None) -> int:
     if (args.command in ("inventory-diff","inventory-capture-links-template","inventory-capture-diff")) != (args.after_inventory is not None):
         p.error("--after-inventory is required for inventory comparisons only")
     if (args.command=="item-display-audit" and args.item_display is None) or (
-            args.item_display is not None and args.command not in ("item-display-audit", "gear-compare")):
-        p.error("--item-display is required for item-display-audit, optional for gear-compare only")
+            args.item_display is not None and args.command not in ("item-display-audit", "gear-compare", "companion-capture")):
+        p.error("--item-display is required for item-display-audit, optional for gear-compare or companion-capture")
     if (args.command=="inventory-capture-diff") != (args.capture_links is not None):
         p.error("--capture-links is required for inventory-capture-diff only")
     cat_args=(args.catalogue,args.catalogue_code,args.catalogue_order,args.code_observations)
@@ -1095,7 +1095,7 @@ def main(argv=None) -> int:
                 result=self_test_capture(bundle=args.capture_bundle)
             elif args.command=="companion-capture":
                 model=CaptureModel(Path(args.input_file),Path(args.profile) if args.profile else None,
-                                   Path(args.loadout) if args.loadout else None,Path(args.progress) if args.progress else None,comparison,bundle=args.capture_bundle)
+                                   Path(args.loadout) if args.loadout else None,Path(args.progress) if args.progress else None,comparison,bundle=args.capture_bundle,display_path=Path(args.item_display) if args.item_display is not None else None)
                 result=launch_companion(model=model)
             else:
                 result = launch_companion(self_test=args.command == "companion-self-test")
