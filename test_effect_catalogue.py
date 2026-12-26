@@ -70,3 +70,26 @@ class EffectCatalogueTests(unittest.TestCase):
             r=run(["effect-code-template",str(inv)]);self.assertEqual(r.returncode,0,r.stderr+r.stdout);self.assertEqual(json.loads(r.stdout),template(self.s))
             r=run(["effect-catalogue-audit",str(inv),"--catalogue",str(cat),"--effect-observations",str(obs)])
             self.assertEqual(r.returncode,0,r.stderr+r.stdout);self.assertEqual(json.loads(r.stdout)["audit"]["row_counts"]["catalogue-name-consistent"],1)
+
+class DisplayOnlyEvidenceTests(unittest.TestCase):
+    setUp=EffectCatalogueTests.setUp
+    sidecar=EffectCatalogueTests.sidecar
+    def test_display_only_new_version_keeps_code_unknown(self):
+        d=self.sidecar()
+        d["rows"][self.a.instance_id][0]["observation"]["value"].update(code=None,order=None)
+        r=audit(self.s,self.cat,d);row=r["rows"][0]
+        self.assertEqual(row["status"],"code-unknown");self.assertTrue(row["display_observed"])
+        self.assertNotIn("lookup",row);self.assertEqual(row["structured_display_value"]["coefficient"],50)
+        self.assertEqual(row["structured_display_value"]["display_unit"],"percent-points");self.assertFalse(row["value_verified"])
+        self.assertFalse(r["rows"][1]["display_observed"]);self.assertIsNone(r["rows"][1]["structured_display_value"])
+
+    def test_old_schema_code_observation_compatible(self):
+        d=self.sidecar();d["effect_schema_version"]=1
+        self.assertEqual(audit(self.s,self.cat,d)["rows"][0]["status"],"catalogue-name-consistent")
+        d["rows"][self.a.instance_id][0]["observation"]["value"].update(code=None,order=None)
+        with self.assertRaises(InventoryError):audit(self.s,self.cat,d)
+
+    def test_partial_identity_rejected(self):
+        for code,order in ((None,"unknown"),("A1B2",None)):
+            d=self.sidecar();d["rows"][self.a.instance_id][0]["observation"]["value"].update(code=code,order=order)
+            with self.assertRaises(InventoryError):audit(self.s,self.cat,d)
