@@ -2,6 +2,10 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.48 — user-triggered pinned game refresh from equipment window
+
+The equipment window separates **Reload report** (read displayed report only) and **Read game again** (explicit user click requests the next fixed pinned measurement from an already running v0.1.46+ equipment-preview session). It never starts or attaches to a game session, and never sends automatic refresh requests. The button validates the existing finite manifest, latest accepted report, remaining session time and sequence; writes only the exact existing bounded token/operation/sequence request file with exclusive creation, no arbitrary arguments or overwrite. A pending request is visibly queued, and the original 120-second minimum interval/three-measurement/15-minute session bounds remain. Old/closed/withheld reports disable refresh. Same-model changes can return new provisional fields; changing to an unfamiliar model invalidates the pinned cohort, not a proven dynamic slot or inventory reader. The Windows synthetic UI verifies the actual button produces only a valid fixed request.
+
 ## v0.1.47 — equipment evidence window
 
 Open an existing explicit local equipment-preview diagnostic folder in a native, dark Onibi window, with all eleven declared roles, read candidate level and weapon familiarity, optional known model display names, explicit unknown helmet, and honest partial/old/closed/withheld status. It reads only bounded `session.json`, `result-1..3.json`, and optional `closed.json` from the exact selected folder; rejects links, malformed, replaced, mismatched-session/build/sequence and promoted ownership reports. A new accepted measurement replaces displayed fields; withheld or invalid reports hide prior values. It refreshes the local report display while the finite session is open but never sends a refresh request, attaches to the game, modifies files, or promotes candidate fields to the owned inventory. Pin above other windows only if chosen.
