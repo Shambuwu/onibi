@@ -29,6 +29,25 @@ def validate_samples(samples):
         codes.add(s.code)
 
 
+def validate_inventory_samples(samples):
+    """Two known equipped controls plus two independently visible unequipped
+    weapon examples. Distinct exact tuples are required; identical duplicates
+    cannot be distinguished by this header experiment.
+    """
+    if not isinstance(samples,(tuple,list)) or len(samples)!=4:
+        raise AnchorError('Require two equipped controls and two unequipped inventory samples')
+    signatures=set();codes=set()
+    for i,s in enumerate(samples):
+        if not isinstance(s,RecordSample) or not 1<=s.level<=300 or not (1 if i<2 else 0)<=s.familiarity<=999:
+            raise AnchorError('Invalid visible weapon sample')
+        key=(s.code,s.level,s.familiarity)
+        if key in signatures:raise AnchorError('Identical header samples cannot distinguish item instances')
+        if s.code!=s.code[::-1] and s.code[::-1] in codes:
+            raise AnchorError('Ambiguous catalogue orientation')
+        signatures.add(key);codes.add(s.code)
+    if samples[0].code==samples[1].code:raise AnchorError('Equipped controls require distinct codes')
+
+
 def summarize_lattice(verified,n):
     """Use same original mapped region and residue; neither is exported."""
     result=[]
@@ -64,8 +83,8 @@ def summarize_lattice(verified,n):
     return result
 
 class Evidence:
-    def __init__(self,samples,plan):
-        validate_samples(samples)
+    def __init__(self,samples,plan,*,inventory_evidence=False):
+        (validate_inventory_samples if inventory_evidence else validate_samples)(samples)
         self.samples=tuple(samples);self.plan=tuple(plan);self.bases=[r.base for r in plan]
         self.candidates=[{} for _ in samples];self.hits=[0]*len(samples);self.caps=[False]*len(samples)
     def region(self,address):
@@ -102,23 +121,45 @@ class Evidence:
             kept=[(a,r) for a,r in rows if r in stable];stale[i]+=len(rows)-len(kept);verified[i]=kept
         return verified,stale
 
-def run_record_lattice(backend,handle,samples,*,budget=MAX_BYTES,seconds=MAX_SECONDS,now=time.monotonic,progress=None,neighbor_codes=None):
-    validate_samples(samples)
+def run_record_lattice(backend,handle,samples,*,budget=MAX_BYTES,seconds=MAX_SECONDS,now=time.monotonic,progress=None,neighbor_codes=None,inventory_evidence=False):
+    (validate_inventory_samples if inventory_evidence else validate_samples)(samples)
+    if inventory_evidence and neighbor_codes is not None:raise AnchorError("Inventory evidence does not probe neighbors")
     if neighbor_codes is not None:
         from neighbor_observe import validate_codes
         validate_codes(samples,neighbor_codes)
-    plan=tuple(r for r in checked_map(backend,handle) if eligible(r));e=Evidence(samples,plan)
+    plan=tuple(r for r in checked_map(backend,handle) if eligible(r));e=Evidence(samples,plan,inventory_evidence=inventory_evidence)
     scan=scan_pass(backend,handle,e.collect,16,budget=budget,seconds=seconds,now=now,progress=progress)
-    verified=None;stale=None
+    verified=None;stale=None;recheck_changed=False
     if scan['stop'] not in ('read-failed','partial-read','region-query-failed'):
-        try:verified,stale=e.verify(backend,handle)
-        except (RuntimeError,OSError):pass
+        try:
+            verified,stale=e.verify(backend,handle)
+            if inventory_evidence:
+                second,second_stale=e.verify(backend,handle)
+                recheck_changed=(verified!=second or stale!=second_stale)
+                verified,stale=second,second_stale
+        except (RuntimeError,OSError):verified=stale=None
     out={'status':'record-neighbor-observation' if neighbor_codes is not None else 'record-lattice-observation','scan':scan,'inventory':'unverified','live_layout_verified':False,
         'scope':'Known catalogue-order hundredths headers only. Co-location and lattice alignment are hypotheses, not proof of consecutive records or ownership.',
         'declared_samples':[{'anchor':LABELS[i],'catalogue_code':s.catalog_code.upper(),'level':s.level,'familiarity':s.familiarity} for i,s in enumerate(samples)],
         'candidate_counts':[{'anchor':LABELS[i],'header_hits_lower':e.hits[i],'cap_hit':e.caps[i],'rechecked':len(verified[i]) if verified is not None else None,'stale':stale[i] if stale is not None else None} for i in range(len(samples))],
         'max_cohort_span_bytes':MAX_COHORT_SPAN,'lattice_groups':summarize_lattice(verified,len(samples)) if verified is not None else None}
 
+    if inventory_evidence:
+        out['status']='record-inventory-observation'
+        out['scope']='Two declared equipped controls and two declared unequipped weapon samples. Exact distinct candidate tuples may co-locate, but copies, ownership, active slots, stride and inventory completeness remain unverified.'
+        for i,sample in enumerate(out['declared_samples']):
+            sample['declared_location']='equipped-control' if i<2 else 'unequipped-carried-example'
+        # An incomplete scan, changed mappings, capped candidates or stale
+        # exact anchor prevents interpreting a missing cohort.
+        reasons=[]
+        if not scan['coverage_complete'] or not scan['eligible_map_stable']:reasons.append('incomplete-or-unstable-map')
+        if any(e.caps):reasons.append('candidate-cap-hit')
+        if verified is None:reasons.append('recheck-failed')
+        elif any(stale):reasons.append('stale-candidates')
+        if recheck_changed:reasons.append('candidate-recheck-changed')
+        out['evidence_status']='withheld' if reasons else 'complete-observed-map'
+        out['withheld_reasons']=reasons
+        if reasons:out['lattice_groups']=None
     if neighbor_codes is not None:
         from neighbor_observe import probe_neighbors
         out['neighbors']=probe_neighbors(backend,handle,e,verified,neighbor_codes) if verified is not None else None
