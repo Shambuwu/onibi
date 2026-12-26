@@ -80,13 +80,15 @@ class EffectEvidenceTests(unittest.TestCase):
         self.assertEqual(r["preview_status"],"candidate-fields-observed-partial-scan");self.assertEqual(r["effect_observation"]["read_bytes"],0);self.assertNotIn('local_effect_observation',r)
 
     def changed_final_map_backend(self,fail=False):
-        b=EffectProbeBackend();old=b.regions;calls=0
+        b=EffectProbeBackend()
+        b.map[1]=Region(BASE+8192,4096,0x1000,0x04,0x20000)
+        old=b.regions;calls=0
         def regions(h):
             nonlocal calls
             calls+=1
-            if calls>=3:
+            if calls>=2:
                 if fail:raise OSError("map query failed")
-                return iter([*old(h),Region(BASE+12288,64,0x1000,0x04,0x20000)])
+                return iter([b.map[0]])
             return old(h)
         b.regions=regions
         return b
@@ -108,6 +110,23 @@ class EffectEvidenceTests(unittest.TestCase):
         self.assertNotIn('local_effect_observation',refresh)
         self.assertEqual(refresh['effect_observation']['read_bytes'],0)
         self.assertTrue(all(n==16 for _,n in b.reads))
+
+    def test_new_final_region_with_missing_competitor_withholds_effects(self):
+        b=EffectProbeBackend();b.data.extend(bytes(4096));b.fill(8192+512)
+        competitor=Region(BASE+8192,4096,0x1000,0x04,0x20000)
+        b.map[1]=competitor;old=b.regions;calls=0
+        def regions(h):
+            nonlocal calls
+            calls+=1
+            return iter([b.map[0]]) if calls==1 else old(h)
+        b.regions=regions
+        r=EquipmentPreviewSession(b,None,MODELS,effect_anchors=ANCHORS).measure(now=lambda:0)
+        self.assertEqual(calls,2)
+        self.assertTrue(r['scan']['coverage_complete'])
+        self.assertEqual(r['scan']['final_map_added_or_changed_regions'],1)
+        self.assertEqual(r['effect_observation']['status'],'withheld')
+        self.assertNotIn('local_effect_observation',r)
+        self.assertFalse(any(n==4 for _,n in b.reads))
 
     def test_final_map_query_failure_never_reads_local_effects(self):
         b=self.changed_final_map_backend(fail=True)
