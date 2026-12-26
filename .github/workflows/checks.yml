@@ -198,6 +198,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Item display template failed' }
           $displayAudit = & .\dist\Onibi\Onibi.exe item-display-audit $manualPath --item-display $displayPath | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $displayAudit.status -ne 'manual-item-display-audit' -or $displayAudit.items.Count -ne 0 -or $displayAudit.numeric_counts.attack.missing -ne 0 -or $displayAudit.live_verified -ne $false -or $displayAudit.read_bytes -ne 0) { throw 'Item display audit fixture failed' }
+          $displaySwap = & .\dist\Onibi\Onibi.exe gear-compare $manualPath --compare-slot melee_1 --candidate-id example --item-display $displayPath | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $displaySwap.status -ne 'manual-gear-compare' -or $displaySwap.comparison.issue -ne 'inventory_not_complete' -or $displaySwap.comparison.display_evidence.status -ne 'withheld' -or $displaySwap.live_verified -ne $false -or $displaySwap.read_bytes -ne 0) { throw 'Partial display swap should be withheld' }
           $staleDisplay = Get-Content -Raw $displayPath | ConvertFrom-Json
           $staleDisplay.inventory_sha256 = 'f' * 64
           $staleDisplay | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $displayPath
@@ -220,7 +222,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.64-win64
+          name: Onibi-0.1.65-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -240,7 +242,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.64-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.65-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'dashboard.html'))) { throw 'Companion dashboard missing' }
@@ -408,6 +410,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Item display template failed' }
           $displayAudit = & (Join-Path $target 'Onibi.exe') item-display-audit $manualPath --item-display $displayPath | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $displayAudit.status -ne 'manual-item-display-audit' -or $displayAudit.items.Count -ne 0 -or $displayAudit.numeric_counts.attack.missing -ne 0 -or $displayAudit.live_verified -ne $false -or $displayAudit.read_bytes -ne 0) { throw 'Item display audit fixture failed' }
+          $displaySwap = & (Join-Path $target 'Onibi.exe') gear-compare $manualPath --compare-slot melee_1 --candidate-id example --item-display $displayPath | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $displaySwap.status -ne 'manual-gear-compare' -or $displaySwap.comparison.issue -ne 'inventory_not_complete' -or $displaySwap.comparison.display_evidence.status -ne 'withheld' -or $displaySwap.live_verified -ne $false -or $displaySwap.read_bytes -ne 0) { throw 'Partial display swap should be withheld' }
           $staleDisplay = Get-Content -Raw $displayPath | ConvertFrom-Json
           $staleDisplay.inventory_sha256 = 'f' * 64
           $staleDisplay | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $displayPath
@@ -426,8 +430,8 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.64-Setup
-          path: release/Onibi-0.1.64-Setup.exe
+          name: Onibi-0.1.65-Setup
+          path: release/Onibi-0.1.65-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04
