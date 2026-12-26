@@ -7,7 +7,8 @@ from collections import Counter
 import hashlib
 import json
 
-from inventory import Coverage, InventoryError, Source
+from inventory import Coverage, InventoryError, Source, ObservationState
+from inventory_delta import ITEM_FIELDS
 from manual_inventory import _object, parse_manual_object
 from inventory_stock import Location, template as stock_template, audit as stock_audit
 from effect_catalogue import template as effect_template, audit_display
@@ -22,6 +23,40 @@ def template(snapshot):
     return {"capture_schema_version": SCHEMA_VERSION, "source": "manual",
             "inventory": snapshot.to_dict(), "stock": stock_template(snapshot),
             "effects": effect_template(snapshot)}
+
+
+def _field_evidence(snapshot, effect_rows):
+    """Count schema observation states, not game-required fields or rating readiness."""
+    totals = {field: Counter({state.value: 0 for state in ObservationState}) for field in ITEM_FIELDS}
+    display_gaps = {}
+    for row in effect_rows:
+        if not row["display_observed"]:
+            display_gaps.setdefault(row["instance_id"], []).append(row["effect_index"])
+    gaps = []
+    conflicts = 0
+    for item in snapshot.items:
+        missing, inconsistent = [], []
+        for field in ITEM_FIELDS:
+            state = getattr(item, field).state
+            totals[field][state.value] += 1
+            if state == ObservationState.MISSING:
+                missing.append(field)
+            elif state == ObservationState.INCONSISTENT:
+                inconsistent.append(field)
+        named, grace = item.intrinsic_set_id, item.assigned_grace_id
+        conflicting = named.known and grace.known and named.value is not None and grace.value is not None
+        conflicts += int(conflicting)
+        unstructured = display_gaps.get(item.instance_id, [])
+        if missing or inconsistent or conflicting or unstructured:
+            gaps.append({"instance_id": item.instance_id, "missing_fields": missing,
+                         "inconsistent_fields": inconsistent,
+                         "conflicting_set_grace": conflicting,
+                         "unstructured_effect_indices": unstructured})
+    return {"field_states": {name: dict(counts) for name, counts in totals.items()},
+            "items_with_gaps": gaps, "conflicting_set_grace_items": conflicts,
+            "scope": "Declared schema field states only. Missing does not mean applicable, "
+                     "zero or absent in game; observed null set/Grace is not missing. "
+                     "No verified completeness or rating readiness."}
 
 
 def audit(value):
@@ -49,17 +84,17 @@ def audit(value):
     unknown_slots = [slot.value for slot, obs in snap.equipped if not obs.known]
     if unknown_slots:
         blockers.append("unknown-equipment-slots")
-    missing_fields = Counter()
-    for item in snap.items:
-        for field in ("name", "kind", "rarity", "level", "plus_value", "familiarity", "effects"):
-            if not getattr(item, field).known:
-                missing_fields[field] += 1
+    field_evidence = _field_evidence(snap, effects["rows"])
+    missing_fields = {field: states["missing"] + states["inconsistent"]
+                      for field, states in field_evidence["field_states"].items()
+                      if states["missing"] or states["inconsistent"]}
     display_missing = sum(not row["display_observed"] for row in effects["rows"])
     return {"status": "manual-capture-audit", "revision": snap.before.revision,
             "source": "manual", "declared_inventory_rows": len(snap.items),
             "declared_stock_and_inventory_consistent": not blockers,
             "stock_blockers": blockers, "record_scopes": scopes,
             "unknown_slots": unknown_slots, "missing_item_field_counts": dict(sorted(missing_fields.items())),
+            "item_field_evidence": field_evidence,
             "known_effect_rows": len(effects["rows"]), "unstructured_effect_rows": display_missing,
             "effects_unknown_for_items": effects["unknown_effect_items"],
             "stock": stock, "effects": effects,

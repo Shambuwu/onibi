@@ -2,6 +2,10 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.63 — inventory field evidence gaps by item instance
+
+The existing `inventory-capture-audit` reports all declared item-schema fields separately as observed, missing or inconsistent, including set/Grace membership, weight, lock status and effect requirements. Individual unresolved rows retain their declared instance identity even when two displayed items have the same model. Contradictory simultaneous named-set and Grace declarations and effect indices without separately observed display evidence are flagged. An observed null membership, false lock, zero weight, or empty requirement list is not missing. The report does not determine whether every field applies to an item, actual inventory completeness, effect activation or rating readiness. The capture schema, stock consistency gate and existing hypothetical advice remain unchanged; no game reads or new diagnostic scans.
+
 ## v0.1.62 — explicit historical role-label evidence
 
     Onibi.exe role-mapping-template manual.json --session-dir C:\example\closed-session --preview-language en --capture-language en
