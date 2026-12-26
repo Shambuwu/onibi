@@ -164,9 +164,13 @@ class EquipmentPreviewSession:
     a failed refresh or keep candidate addresses beyond this process session.
     """
     MAX_REFRESHES=2 # fixed diagnostic session allows at most three measurements
-    def __init__(self,backend,handle,raw_models,swap=None):
+    def __init__(self,backend,handle,raw_models,swap=None,effect_anchors=None):
         self.backend=backend;self.handle=handle;self.raw_models=tuple(raw_models);self.models=parse_models(self.raw_models)
         self.swap=parse_swap(swap,self.models)
+        from effect_observe import parse_effect_anchors
+        self.effect_anchors=parse_effect_anchors(effect_anchors,self.models)
+        if self.swap and self.effect_anchors:raise AnchorError("Effect observation cannot be combined with swap")
+        self._effects_enabled=False
         self._pinned=None;self._first=None;self._refreshes=0;self._baseline=None
     def _retain(self,r,row):
         self._pinned=(r,{role:a for role,(a,level,raw) in row.items()})
@@ -183,9 +187,19 @@ class EquipmentPreviewSession:
                 scan=self._first['scan']
                 if not scan['coverage_complete'] or not scan['eligible_map_stable']:
                     self._pinned=None;self._first.update(preview_status='withheld',candidate_fields=[],reason='transition-requires-stable-complete-baseline')
+            if self.effect_anchors:
+                from effect_observe import withheld,probe
+                scan=self._first['scan']
+                self._effects_enabled=bool(self._pinned and scan['coverage_complete'] and scan['eligible_map_stable'])
+                if self._effects_enabled:
+                    r,row=self._pinned
+                    expected={k:(self.models[k],*self._baseline[k]) for k in row}
+                    self._first['effect_observation']=probe(self.backend,self.handle,r,row,expected,self.effect_anchors)
+                    if self._first['effect_observation']['status']=='withheld':self._effects_enabled=False
+                else:self._first['effect_observation']=withheld(self.effect_anchors,'stable-complete-pinned-cohort-required')
             return self._first
         self._refreshes+=1
-        result={k:v for k,v in self._first.items() if k not in ('scan','preview_status','candidate_fields','reason','measurement_kind')}
+        result={k:v for k,v in self._first.items() if k not in ('scan','preview_status','candidate_fields','reason','measurement_kind','effect_observation')}
         result.update(measurement_kind='pinned-cohort-refresh',discovery_scan=self._first['scan'],scan=None,refresh_read_bytes=0,preview_status='withheld',candidate_fields=[],global_uniqueness_verified=False)
         result['coverage_caveat']='Retained model cohort from initial discovery only; no new search, global uniqueness, equipped slot or inventory completeness established.'
         expected=dict(self.models)
@@ -194,6 +208,9 @@ class EquipmentPreviewSession:
             if self._refreshes==1:expected[role]=alternate
             result.update(transition_phase='alternate' if self._refreshes==1 else 'restored',
                           declared_models=[{'role':k,'code':v.hex().upper()} for k,v in expected.items()])
+        if self.effect_anchors:
+            from effect_observe import withheld
+            result['effect_observation']=withheld(self.effect_anchors,'no-verified-current-effect-observation')
         if self._pinned is None or self._refreshes>self.MAX_REFRESHES:
             self._pinned=None;result['reason']='no-valid-pinned-cohort';return result
         r,row=self._pinned;backend=self.backend;h=self.handle
@@ -223,4 +240,9 @@ class EquipmentPreviewSession:
             self._pinned=None;result['reason']='pinned-map-model-or-fields-changed';return result
         result['preview_status']='candidate-fields-observed-pinned-refresh'
         result['candidate_fields']=[{'declared_role':role,'declared_catalogue_code':code.hex().upper(),'level_candidate':level,'weapon_familiarity_candidate':raw//100 if raw is not None else None} for role,code,level,raw in b]
+        if self.effect_anchors and self._effects_enabled:
+            from effect_observe import probe
+            data={role:(code,level,raw) for role,code,level,raw in b}
+            result['effect_observation']=probe(backend,h,r,row,data,self.effect_anchors)
+            if result['effect_observation']['status']=='withheld':self._effects_enabled=False
         return result
