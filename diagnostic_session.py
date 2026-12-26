@@ -97,7 +97,7 @@ class SessionFiles:
             raise SessionError("Request must be the fixed session refresh")
         return True
 
-MEASUREMENTS={"exact-name-reference":"full-reference-observation","locale-key-header":"locale-key-observation","scaled-record-header":"scaled-record-observation","record-topology-header":"record-topology-observation","record-lattice-header":"record-lattice-observation","record-neighbors-header":"record-neighbor-observation"}
+MEASUREMENTS={"exact-name-reference":"full-reference-observation","locale-key-header":"locale-key-observation","scaled-record-header":"scaled-record-observation","record-topology-header":"record-topology-observation","record-lattice-header":"record-lattice-observation","record-neighbors-header":"record-neighbor-observation","equipment-preview-header":"equipment-preview-observation"}
 
 def _interrupted(result):
     if result.get("status") not in MEASUREMENTS.values():
