@@ -2,6 +2,12 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.69 — compare alternative Forge material quotes
+
+    Onibi.exe forge-options-check manual.json --forge-options options.json
+
+Use the existing `forge-template` for two to sixteen variants of the same recipe and attempt count. Store the filled previews in a JSON object with `"forge_options_schema_version": 1` and `"previews": [...]`. Exact revision, unique variant IDs and the same declared resource balances and reserves are required. Individual availability, quote and affordability results remain separate. Only explicitly unlocked, selected and fully quoted alternatives with known repeat validity where needed receive exact per-resource batch cost comparisons. Mixed resource tradeoffs are not collapsed into a price; equal displayed rarity labels do not imply equal chances or output. No automatic crafting, recommended variant, probability, predicted roll, game read or changes.
+
 ## v0.1.68 — declared special effect display changes across linked captures
 
 Existing `inventory-capture-diff` now reports separately structured Special Effects for explicitly linked, identity-consistent items. It does not pair rows by index or guess duplicate labels. Both effect lists must be known and every row must have a valid structured display observation; otherwise comparisons are withheld. Unique exact labels are compared as declared display text only. Conflicting explicit code/order declarations withhold pairing, percentage and unspecified numeric literals use exact signed decimal differences, and letter grades are never ranked. Newly listed or no-longer-listed labels do not imply acquisitions or removals; no actual effect identity, gameplay change, semantic units, activation, predicted damage, rating or game access is inferred. No schema changes or extra inputs.
