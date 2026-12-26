@@ -187,6 +187,13 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                                 raise CompanionError("Build priority missing")
                         elif "at least 2.5 over" not in detail.cget("text") or model.card.pose is not Pose.ALERT:
                             raise CompanionError("Build priority not displayed")
+                        if model.display_path is not None:
+                            for _ in range(len(model.cards)):
+                                if title.cget("text") == "Display · Base Attack":
+                                    break
+                                next_button.invoke()
+                            if title.cget("text") != "Display · Base Attack" or "300 → 320 (+20 displayed difference)" not in detail.cget("text"):
+                                raise CompanionError("Display comparison card missing")
                         if test_reload is None or reload_button is None:
                             raise CompanionError("Capture test fixture unavailable")
                         test_reload(False)
@@ -242,11 +249,13 @@ def self_test_capture(*,bundle=False):
     from inventory_capture import template as capture_template
     from build_brief import brief_fixture
     from gear_compare import compare_fixture
+    from item_display_stats import template as display_template
     with TemporaryDirectory() as folder:
         path=Path(folder)/"capture.json"
         profile_path=Path(folder)/"profile.json"
         loadout_path=Path(folder)/"loadout.json"
         progress_path=Path(folder)/"progress.json"
+        display_path=Path(folder)/"display.json"
         _,_,budget,progress=brief_fixture()
         snap,profile,slot,candidate=compare_fixture()
         stamp=replace(snap.before,source=Source.MANUAL)
@@ -264,10 +273,15 @@ def self_test_capture(*,bundle=False):
                         count=len(captured.items) if loc=="carried" and kind=="gear" else 0
                         stock["locations"][loc][kind]={"coverage":"complete","independent_record_count":Observation.observed(count).to_dict()}
             path.write_text(json.dumps(document),encoding="utf-8")
+            display=display_template(captured)
+            for item,context,value in zip(captured.items,("equipped","comparison-candidate"),(300,320)):
+                display["items"][item.instance_id]["display_context"]=Observation.observed(context).to_dict()
+                display["items"][item.instance_id]["numbers"]={"base_attack":Observation.observed(value).to_dict()}
+            display_path.write_text(json.dumps(display),encoding="utf-8")
             for p,obj in ((profile_path,profile),(loadout_path,budget),(progress_path,progress)):
                 p.write_text(json.dumps(replace(obj,stamp=new).to_dict()),encoding="utf-8")
         write_revision(1)
         def mutate(valid):
             if valid: write_revision(2)
-            else: path.write_text("invalid",encoding="utf-8")
-        return launch_companion(self_test=True,model=CaptureModel(path,profile_path,loadout_path,progress_path,comparison=(slot,candidate),bundle=bundle),test_reload=mutate)
+            else: display_path.write_text("null",encoding="utf-8")
+        return launch_companion(self_test=True,model=CaptureModel(path,profile_path,loadout_path,progress_path,comparison=(slot,candidate),bundle=bundle,display_path=display_path),test_reload=mutate)
