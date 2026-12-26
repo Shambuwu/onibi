@@ -164,7 +164,7 @@ def run_familiarity(backend,handle,initial,confirm,*,progress=None,now=time.mono
     c=CandidateScan(initial,record=record)
     plan=tuple(r for r in checked_map(backend,handle) if eligible(r))
     validate()
-    scan=scan_pass(backend,handle,c.collect,16 if record is not None else 4,budget=budget,seconds=seconds,now=now,progress=progress)
+    scan=scan_pass(backend,handle,c.collect,16 if record is not None else 4,plan=plan,budget=budget,seconds=seconds,now=now,progress=progress)
     validate()
     # Candidate positions must also belong to the initial mapped eligible region.
     bases=[r.base for r in plan]
