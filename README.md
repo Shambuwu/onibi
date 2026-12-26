@@ -2,6 +2,10 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.72 — Concrete jutsu capacity trials
+
+`loadout-check`, `build-brief-check` and the local companion now show hypothetical single-line reductions that would fit an explicitly complete Ninjutsu or Onmyo budget. For example, three declared allocations of cost 3.5 in capacity 8 cost 10.5; changing that line to two costs 7, leaving 1 capacity. Each listed option is the smallest arithmetic reduction for that line; all other lines stay unchanged. No cross-pool transfers, ranking, charge count inference, multi-line optimization or actual game-allowed counts are claimed. Partial, unknown or unavailable evidence never proves a fitting option. Guardian Spirit pools are excluded; their separate core planner applies. No game access or changes.
+
 ## v0.1.71 — Declared skill routes in the local companion
 
     Onibi.exe skill-template manual.json
