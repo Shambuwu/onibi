@@ -201,7 +201,10 @@ class ControlledSwapTests(unittest.TestCase):
                 if clock[0] in (120,240):
                     if clock[0]==120:self.alternate(b)
                     else:b.fill(512)
-                    EquipmentView(target).request_refresh()
+                    viewer=EquipmentView(target)
+                    preview=viewer.read()
+                    self.assertTrue(preview.get('can_request_refresh'),str(preview))
+                    viewer.request_refresh()
             def session(*a,**kw):kw.update(now=lambda:clock[0],sleep=sleep,report=lambda _:None);return real(*a,**kw)
             args=['diagnostic-session','--measurement','equipment-preview','--offline','--expected-build','a'*64,'--expected-size','1','--session-dir',str(target),'--equipment-swap','melee_1|BEEF']
             for m in MODELS:args.extend(['--equipment-model',m])
