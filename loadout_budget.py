@@ -98,6 +98,40 @@ class LoadoutPool:
                 "coverage": self.coverage.value, "allocations": [a.to_dict() for a in self.allocations],
                 "spirit_id": self.spirit_id.to_dict()}
 
+    def _single_line_relief(self, exact, total, capacity):
+        """Arithmetic only: minimal reduction within a single declared jutsu line.
+
+        Do not rank the options, assume allowed in-game counts, equate counts
+        to charges or use another pool's capacity. Partial data cannot prove fit.
+        """
+        result={"status":"not-applicable","options":[]}
+        if self.pool.guardian:
+            return result
+        if not exact or capacity is None:
+            result["status"]="withheld-incomplete"
+            return result
+        excess=total-capacity
+        if excess<=0:
+            result["status"]="already-within-budget"
+            return result
+        for line in self.allocations:
+            if not line.cost_milli.known or not line.count.known:
+                continue
+            cost=line.cost_milli.value
+            count=line.count.value
+            if cost<=0 or count<=0:
+                continue
+            units=(excess+cost-1)//cost
+            if units>count:
+                continue
+            new_total=total-units*cost
+            result["options"].append({
+                "line_id":line.line_id,"before_count":count,"after_count":count-units,
+                "reduce_count":units,"freed_milli":units*cost,
+                "resulting_cost_milli":new_total,"remaining_milli":capacity-new_total})
+        result["status"]="declared-options" if result["options"] else "no-single-line-fit"
+        return result
+
     def evaluate(self):
         totals = [line.total for line in self.allocations]
         lower = sum(value for value in totals if value is not None)
@@ -118,6 +152,7 @@ class LoadoutPool:
             "exact_cost_milli": lower if exact else None, "unknown_allocations": unknown if self.coverage != Coverage.UNAVAILABLE else None,
             "coverage": self.coverage.value, "remaining_milli": capacity-lower if exact and capacity is not None else None,
             "minimum_excess_milli": max(0, lower-capacity) if state == "over-budget" else None,
+            "single_line_relief": self._single_line_relief(exact, lower, capacity),
             "allocations": [{"line_id": line.line_id, "total_milli": total}
                             for line, total in zip(self.allocations, totals)],
         }
@@ -155,7 +190,7 @@ class LoadoutBudget:
                 "inventory_coverage": snapshot.coverage.value,
                 "pools": [p.evaluate() for p in sorted(self.pools, key=lambda x: list(Pool).index(x.pool))],
                 "eligibility": "unknown", "evidence": EVIDENCE.copy(),
-                "scope": "Capacity arithmetic only. No skill unlock, slot, core ownership, rank, active effect, or Anima claims."}
+                "scope": "Capacity arithmetic only. Single-line jutsu reductions are hypothetical arithmetic, not permitted count choices or recommendations. No skill unlock, slot, core ownership, rank, active effect, or Anima claims."}
 
 
 def manual_template(snapshot: Snapshot):

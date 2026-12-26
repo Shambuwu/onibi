@@ -50,6 +50,25 @@ def review_cards(brief):
         cards.append(Card(f"{i}. {label}",clean(detail,160),Pose.ALERT if kind=="review" else Pose.THINKING))
     return cards
 
+def capacity_option_cards(brief):
+    """Offer concrete arithmetic alternatives only on complete declared budgets."""
+    def units(milli):
+        return f"{milli//1000}.{milli%1000:03d}".rstrip("0").rstrip(".")
+    cards=[]
+    for pool in brief["capacity_review"]:
+        if pool["status"]!="over-budget":
+            continue
+        relief=pool["single_line_relief"]
+        if relief["status"]=="no-single-line-fit":
+            cards.append(Card("Capacity · "+pool["pool"],
+                              "No single declared count reduction fits the budget. Review multiple lines.",Pose.ALERT))
+        for option in relief["options"]:
+            cards.append(Card("Capacity · "+pool["pool"],
+                              clean(f"Trial only: {clean(option['line_id'],32)} {option['before_count']} → {option['after_count']}; {units(option['remaining_milli'])} capacity remaining. Allowed count unverified.",160),
+                              Pose.THINKING))
+    return cards
+
+
 def comparison_cards(result):
     if result["status"]=="withheld":
         return [Card("Swap review withheld","Candidate or target no longer valid in this capture; no comparison shown.",Pose.ALERT)]
@@ -253,6 +272,7 @@ def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=Non
     if display is not None:
         cards.extend(display_summary_cards(display))
     cards.extend(review_cards(brief))
+    cards.extend(capacity_option_cards(brief))
     if forge is not None:
         cards.extend(forge_cards(forge))
     if skills is not None:

@@ -116,6 +116,44 @@ class BudgetTests(unittest.TestCase):
         self.assertEqual(r["pools"][1]["minimum_excess_milli"],2500)
         self.assertEqual(r["eligibility"],"unknown")
 
+    def test_single_line_relief_keeps_all_other_lines_unchanged(self):
+        r=pool([line("a",3500,3)],capacity=8000,kind=Pool.ONMYO).evaluate()["single_line_relief"]
+        self.assertEqual(r,{"status":"declared-options","options":[{"line_id":"a",
+            "before_count":3,"after_count":2,"reduce_count":1,"freed_milli":3500,
+            "resulting_cost_milli":7000,"remaining_milli":1000}]})
+        r=pool([line("a",1000,3),line("b",2500,2)],capacity=5500).evaluate()["single_line_relief"]
+        self.assertEqual([(x["line_id"],x["reduce_count"],x["remaining_milli"]) for x in r["options"]],
+                         [("a",3,500),("b",1,0)])
+
+    def test_every_small_single_line_minimal_reduction_matches_exhaustive_search(self):
+        for a in range(1,5):
+            for b in range(1,5):
+                for ca in range(1,4):
+                    for cb in range(1,4):
+                        total=a*ca+b*cb
+                        for cap in range(total):
+                            result=pool([line("a",a,ca),line("b",b,cb)],capacity=cap).evaluate()["single_line_relief"]
+                            expected={}
+                            for name,cost,count in (("a",a,ca),("b",b,cb)):
+                                for remove in range(1,count+1):
+                                    if total-remove*cost<=cap:
+                                        expected[name]=(remove,cap-total+remove*cost)
+                                        break
+                            self.assertEqual({x["line_id"]:(x["reduce_count"],x["remaining_milli"]) for x in result["options"]},expected)
+                            self.assertEqual(result["status"],"declared-options" if expected else "no-single-line-fit")
+
+    def test_relief_withheld_on_partial_unknown_and_guardians(self):
+        for p in (pool([line("a",3000,3)],coverage=Coverage.PARTIAL),
+                  pool([line("a",3000,3),line("b",None,1)]),
+                  pool([line("a",3000,3)],capacity=None)):
+            self.assertEqual(p.evaluate()["single_line_relief"],{"status":"withheld-incomplete","options":[]})
+        self.assertEqual(pool([line("a",6000)],kind=Pool.PRIMARY).evaluate()["single_line_relief"]["status"],"not-applicable")
+
+    def test_relief_empty_zero_and_no_fit(self):
+        self.assertEqual(pool([line("a",0,None),line("b",1000,2)],capacity=1000).evaluate()["single_line_relief"]["options"][0]["line_id"],"b")
+        self.assertEqual(pool([line("a",1000,2),line("b",1000,2)],capacity=1000).evaluate()["single_line_relief"]["status"],"no-single-line-fit")
+        self.assertEqual(pool([line("a",1000,2)],capacity=2000).evaluate()["single_line_relief"],{"status":"already-within-budget","options":[]})
+
     def test_real_cli_manual_and_stale(self):
         script=Path(__file__).with_name("onibi.py")
         with tempfile.TemporaryDirectory() as temp:
