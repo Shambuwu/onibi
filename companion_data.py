@@ -13,6 +13,7 @@ from build_brief import build_brief
 from gear_compare import compare_swap
 from item_display_stats import audit as audit_display
 from forge_options import evaluate_options_document
+from skill_plan import read_skill_file
 from dataclasses import dataclass
 from enum import Enum
 
@@ -177,15 +178,63 @@ def forge_cards(result):
     return cards
 
 
+def skill_cards(result):
+    """Show declared unlock route, point costs and actionable command problems."""
+    route=result["route"]
+    cards=[]
+    target=clean(route["target"],36) if route["target"] else "not specified"
+    status=route["status"]
+    if status=="declared-route-found":
+        cards.append(Card("Skills · "+target,
+                          f"{len(route['steps'])} declared unlock steps. Not a verified or cheapest path.",Pose.THINKING))
+        rows={r["skill_id"]:r for r in result["skills"]}
+        for number, sid in enumerate(route["steps"],1):
+            row=rows[sid]
+            cards.append(Card(f"Skill step {number} · "+clean(sid,32),
+                              f"{row['point_cost']['value']} {'point' if row['point_cost']['value']==1 else 'points'} from {clean(row['tree'],40)}. Declared requirements only.",Pose.THINKING))
+        for tree,spent in sorted(route["spent"].items()):
+            balance=result["balances"][tree]["value"]
+            cards.append(Card("Skill budget · "+clean(tree,36),
+                              f"{spent} of {balance} declared points spent; {balance-spent} remaining.",Pose.THINKING))
+    else:
+        messages={"already-learned":"Target already declared learned.",
+                  "target-unknown":"Choose a target in the supplied skill plan.",
+                  "budget-limited":"Search limit reached; no confirmed path yet.",
+                  "no-confirmed-route":"No verified path in declared data. Check missing requirements or point balances."}
+        cards.append(Card("Skills · "+target,messages[status],Pose.THINKING if status in ("already-learned","target-unknown") else Pose.ALERT))
+        if status=="no-confirmed-route":
+            row=next(r for r in result["skills"] if r["skill_id"]==route["target"])
+            labels={"learned-state-unknown":"Learned state unknown",
+                    "external-gate-unknown":"Acquisition requirements unknown",
+                    "external-gate-unmet":"Declared acquisition requirement unmet",
+                    "prerequisites-unknown":"Prerequisite list unknown",
+                    "prerequisites-not-confirmed":"Prerequisites not confirmed learned",
+                    "cost-unknown":"Point cost unknown",
+                    "balance-unknown":"Point balance unknown",
+                    "insufficient-points":"Insufficient declared points",
+                    "declared-ready":"Target appears ready in the declared data"}
+            cards.append(Card("Skill target · Verify",labels[row["status"]]+". No real unlock verified.",Pose.ALERT))
+    problems={"declared-command-conflict":"Assigned skill is outside the declared allowed list.",
+              "assigned-unlearned":"Assigned skill is declared unlearned.",
+              "eligibility-unknown":"Assignment eligibility not confirmed.",
+              "assignment-unknown":"Assignment not known."}
+    for cmd in result["commands"]:
+        if cmd["status"] in problems:
+            cards.append(Card("Command · "+clean(cmd["slot_id"],36),
+                              problems[cmd["status"]],Pose.ALERT if cmd["status"] in ("declared-command-conflict","assigned-unlearned") else Pose.THINKING))
+    return cards
+
+
 _NO_DISPLAY = object()
 _NO_FORGE = object()
 
 
-def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=None,*,display_document=_NO_DISPLAY,forge_document=_NO_FORGE):
+def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=None,*,display_document=_NO_DISPLAY,forge_document=_NO_FORGE,skill_plan=None):
     if snapshot.before.source!=Source.MANUAL:
         raise InventoryError("Only explicit manual capture input is supported")
     display = audit_display(snapshot,display_document) if display_document is not _NO_DISPLAY else None
     forge = evaluate_options_document(forge_document,snapshot) if forge_document is not _NO_FORGE else None
+    skills=skill_plan.evaluate(snapshot) if skill_plan is not None else None
     brief=build_brief(snapshot,profile,budget,progress)
     if not snapshot.ready_for_comparison:
         return (Card("Capture incomplete","No equipment advice. Reload a complete matching capture.",Pose.ALERT),)
@@ -206,6 +255,8 @@ def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=Non
     cards.extend(review_cards(brief))
     if forge is not None:
         cards.extend(forge_cards(forge))
+    if skills is not None:
+        cards.extend(skill_cards(skills))
     counts=checked["set_counts"]
     for row in counts["known"]:
         name=clean(row["id"],36)
@@ -237,7 +288,7 @@ def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=Non
         cards.append(Card(clean(slot.value.replace("-"," ").title(),40),summary,pose))
     return tuple(cards)
 
-def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=None, comparison=None, *, display_document=_NO_DISPLAY, forge_document=_NO_FORGE):
+def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=None, comparison=None, *, display_document=_NO_DISPLAY, forge_document=_NO_FORGE,skill_plan=None):
     """Show declared evidence first; contradictory or partial stock cannot enable advice."""
     for auxiliary in (profile, budget, progress):
         if auxiliary is not None and (auxiliary.stamp != snapshot.before or auxiliary.stamp != snapshot.after):
@@ -245,6 +296,8 @@ def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=N
     display = audit_display(snapshot,display_document) if display_document is not _NO_DISPLAY else None
     if forge_document is not _NO_FORGE:
         evaluate_options_document(forge_document,snapshot)
+    if skill_plan is not None:
+        skill_plan.evaluate(snapshot)
     consistent = report["declared_stock_and_inventory_consistent"]
     cards = [Card("Inventory capture evidence",
                   f"Revision {snapshot.before.revision} · {report['declared_inventory_rows']} declared gear rows. "
@@ -272,7 +325,7 @@ def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=N
                             f"{len(report['effects_unknown_for_items'])} items with unknown effects. No effect activation verified.",160),
                       Pose.THINKING))
     if consistent:
-        cards.extend(capture_cards(snapshot,profile,budget,progress,comparison,display_document=display_document,forge_document=forge_document))
+        cards.extend(capture_cards(snapshot,profile,budget,progress,comparison,display_document=display_document,forge_document=forge_document,skill_plan=skill_plan))
     elif display is not None:
         cards.extend(display_summary_cards(display))
     return tuple(cards)
@@ -286,7 +339,7 @@ class CaptureModel:
     """
     banner="ONIBI  /  LOCAL CAPTURE - NOT LIVE"
     next_label="Next card"
-    def __init__(self,path:Path,profile_path:Path|None=None,loadout_path:Path|None=None,progress_path:Path|None=None,comparison=None,*,bundle=False,display_path:Path|None=None,forge_path:Path|None=None):
+    def __init__(self,path:Path,profile_path:Path|None=None,loadout_path:Path|None=None,progress_path:Path|None=None,comparison=None,*,bundle=False,display_path:Path|None=None,forge_path:Path|None=None,skill_path:Path|None=None):
         self.path=path
         self.profile_path=profile_path
         self.loadout_path=loadout_path
@@ -295,6 +348,7 @@ class CaptureModel:
         self.bundle=bundle
         self.display_path=display_path
         self.forge_path=forge_path
+        self.skill_path=skill_path
         self._accepted=None
         self.cards=()
         self.index=0
@@ -327,8 +381,10 @@ class CaptureModel:
             forge_document=read_json_document(self.forge_path) if self.forge_path is not None else _NO_FORGE
             if self.forge_path is not None:
                 options["forge_document"]=forge_document
+            skill_plan=read_skill_file(self.skill_path) if self.skill_path is not None else None
+            options["skill_plan"]=skill_plan
             digest=hashlib.sha256(json.dumps([obj.to_dict() if obj is not None else None
-                                             for obj in (snapshot,profile,budget,progress)]+[_capture_fingerprint(document) if document is not None else None, display_document if self.display_path is not None else None, forge_document if self.forge_path is not None else None],sort_keys=True).encode("ascii")).digest()
+                                             for obj in (snapshot,profile,budget,progress,skill_plan)]+[_capture_fingerprint(document) if document is not None else None, display_document if self.display_path is not None else None, forge_document if self.forge_path is not None else None],sort_keys=True).encode("ascii")).digest()
             if self._accepted is not None:
                 old,digest_old=self._accepted
                 if snapshot.before.identity!=old.identity:
