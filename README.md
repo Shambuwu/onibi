@@ -2,6 +2,13 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.79 — Documented SDK bag evidence intake
+
+    Onibi.exe sdk-bag-demo
+    Onibi.exe sdk-bag-audit sdk-results.json
+
+A new independent, read-only data intake boundary for declared results from the public [Musubi SDK bag API](https://github.com/SandManRe/Musubi-Loader/blob/97c30e94dec91b0fc84595907f5e278cf882fe0d/docs/API.md#hybridinventory), pinned to API 1.16.1, ABI 1, Steam product version 1.28.8.0. See [SDK bag evidence contract](docs/sdk-bag-contract.md). Two separately declared full-list results must agree on every returned slot, ID and quantity (order-independent). A failed, changed or insufficient-buffer result never becomes an empty bag; optional same-ID quantity checks withhold summed values on conflict. Duplicate item IDs stay separate physical slot observations, with raw ID sums only for this declared list. This does **not** link IDs to existing catalogue names, prove item instances, identify gear/affixes or establish complete carried/storehouse inventory. The demo is fictional; no SDK DLL is bundled, required or loaded by Onibi, and no game access or live verification is performed by either command. A separate source-only C++ collector core in `native_sdk_bag/` uses the documented read-only interface and is tested against a synthetic host with the exact public SDK header. It is not a game plugin or an installed component. Existing inventory and recommendations remain unchanged.
+
 ## v0.1.78 — Set and weight context in one local workflow
 
     Onibi.exe gear-context-template manual.json --compare-slot melee_1 --candidate-id candidate-id
