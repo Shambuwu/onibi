@@ -10,7 +10,7 @@ from inventory import (Attribute, InventoryError, MAX_ITEMS, Observation,
                        ObservationState, Snapshot, Source)
 from manual_inventory import _object, _observation
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 # Display labels only; not a claim that every field applies to every item.
 NUMERIC_FIELDS = (
     "attack", "base_attack", "break", "block", "defense", "base_defense",
@@ -20,6 +20,8 @@ SCALING_FIELDS = tuple(attribute.value for attribute in Attribute)
 LEGACY_CONTEXTS = ("equipped", "inventory", "comparison-candidate")
 UNBOUND_CONTEXT = "comparison-unbound"
 CONTEXTS = (*LEGACY_CONTEXTS, UNBOUND_CONTEXT)
+MEMBERSHIP_KINDS = ("named-set", "grace", "unknown")
+MEMBERSHIP_COMPLETENESS = ("complete", "clipped", "unknown")
 MAX_DISPLAY_NUMBER = 2 ** 31 - 1  # Defensive parser limit, not a game cap.
 
 
@@ -38,11 +40,17 @@ def _context(snapshot, schema_version=SCHEMA_VERSION):
             "display_contexts": list(LEGACY_CONTEXTS if schema_version == 1 else CONTEXTS)}
 
 
+def _empty_row(schema_version):
+    row = {"display_context": Observation.missing().to_dict(), "numbers": {}, "scaling": {}}
+    if schema_version >= 3:
+        row["membership_display"] = Observation.missing().to_dict()
+    return row
+
+
 def template(snapshot):
     """Sparse template, so the defensive maximum inventory remains practical."""
-    return {**_context(snapshot), "items": {item.instance_id: {
-        "display_context": Observation.missing().to_dict(), "numbers": {}, "scaling": {}}
-        for item in snapshot.items}}
+    return {**_context(snapshot), "items": {item.instance_id: _empty_row(SCHEMA_VERSION)
+                                             for item in snapshot.items}}
 
 
 def _number(value):
@@ -66,6 +74,69 @@ def _display_context(value, contexts):
     return value
 
 
+def _membership_display(value):
+    # A literal observed line is not a canonical set/Grace ID or even proof of
+    # membership. Retain clipped text as supplied, never complete it by guess.
+    if value is None:
+        return None
+    d = _object(value, ("text", "kind", "completeness"))
+    label = d["text"]
+    if (type(label) is not str or not 1 <= len(label) <= 500
+            or not label.strip() or not label.isprintable()):
+        raise InventoryError("Invalid literal membership display text")
+    if type(d["kind"]) is not str or d["kind"] not in MEMBERSHIP_KINDS:
+        raise InventoryError("Invalid declared membership display kind")
+    if type(d["completeness"]) is not str or d["completeness"] not in MEMBERSHIP_COMPLETENESS:
+        raise InventoryError("Invalid membership display completeness")
+    return dict(d)
+
+
+def _membership_class(observation):
+    if not observation.known:
+        return observation.state.value
+    if observation.value is None:
+        return "not-displayed"
+    return observation.value["completeness"]
+
+
+def _membership_review(rows, items):
+    """Review independently observed full labels beside independently supplied IDs.
+
+    Never derive an ID from text. Group only exact labels of complete declared
+    kind and independently supplied ID; report unresolved records separately.
+    """
+    groups = {}
+    unbound = 0
+    for row in rows:
+        obs = row["membership_display"]
+        if obs["state"] != "observed" or obs["value"] is None:
+            continue
+        v = obs["value"]
+        item = items[row["instance_id"]]
+        group_id = (item.intrinsic_set_id if v["kind"] == "named-set" else
+                    item.assigned_grace_id if v["kind"] == "grace" else None)
+        if (v["completeness"] != "complete" or group_id is None or
+                not group_id.known or group_id.value is None):
+            unbound += 1
+            continue
+        # A conflicting normalized membership cannot corroborate a label/group
+        # relationship either. Keep the literal evidence, not an association.
+        if (item.intrinsic_set_id.known and item.assigned_grace_id.known
+                and item.intrinsic_set_id.value is not None
+                and item.assigned_grace_id.value is not None):
+            unbound += 1
+            continue
+        key = (v["kind"], v["text"])
+        groups.setdefault(key, set()).add(group_id.value)
+    return {"unbound_label_rows": unbound,
+            "exact_label_multiple_declared_ids": [
+                {"kind": kind, "display_text": text, "declared_ids": sorted(ids)}
+                for (kind, text), ids in sorted(groups.items()) if len(ids) > 1],
+            "scope": "Exact complete display labels and independent local IDs only. "
+                     "Multiple IDs are review candidates, never a merge or identity mapping. "
+                     "No actual membership, tier, ownership or activation inferred."}
+
+
 def _fields(raw, names, converter):
     d = _object(raw, (), names)
     return {name: _observation(d[name], converter) if name in d else Observation.missing()
@@ -80,10 +151,10 @@ def _classification(observation):
 
 def audit(snapshot, document):
     """Record field evidence only, not a score, damage estimate or item match."""
-    # Old sidecars keep their exact v1 declaration and accepted roles. Never
-    # allow a v1 document to smuggle in a new role or modified metadata.
+    # Old sidecars keep their exact version-specific shape and accepted roles.
+    # Never allow older documents to smuggle in fields or modified metadata.
     version = document.get("item_display_schema_version") if type(document) is dict else None
-    if type(version) is not int or version not in (1, SCHEMA_VERSION):
+    if type(version) is not int or version not in (1, 2, SCHEMA_VERSION):
         raise InventoryError("Unsupported item display schema version")
     expected = _context(snapshot, version)
     d = _object(document, (*expected, "items"))
@@ -97,17 +168,20 @@ def audit(snapshot, document):
     classes = ("value-observed", "not-displayed", "missing", "inconsistent")
     numeric_counts = {k: Counter(dict.fromkeys(classes, 0)) for k in NUMERIC_FIELDS}
     scaling_counts = {k: Counter(dict.fromkeys(classes, 0)) for k in SCALING_FIELDS}
+    membership_counts = Counter(dict.fromkeys((*MEMBERSHIP_COMPLETENESS, "not-displayed", "missing", "inconsistent"), 0))
     rows = []
+    empty = _empty_row(version)
     for key, item in by_id.items():
-        row = _object(items.get(key, {"display_context": Observation.missing().to_dict(),
-                                      "numbers": {}, "scaling": {}}),
-                      ("display_context", "numbers", "scaling"))
+        row = _object(items.get(key, empty), tuple(empty))
         context = _observation(row["display_context"],
                                lambda value: _display_context(value, expected["display_contexts"]))
         nums = _fields(row["numbers"], NUMERIC_FIELDS, _number)
         scaling = _fields(row["scaling"], SCALING_FIELDS, _grade)
-        if not context.known and any(o.known for o in (*nums.values(), *scaling.values())):
+        membership = (_observation(row["membership_display"], _membership_display)
+                      if version >= 3 else Observation.missing())
+        if not context.known and any(o.known for o in (*nums.values(), *scaling.values(), membership)):
             raise InventoryError("Observed display fields require explicit item display context")
+        membership_counts[_membership_class(membership)] += 1
         for name, obs in nums.items():
             numeric_counts[name][_classification(obs)] += 1
         for name, obs in scaling.items():
@@ -115,6 +189,7 @@ def audit(snapshot, document):
         # Retain exact user-declared instance identities, even if names match.
         rows.append({"instance_id": key, "display_context": context.to_dict(),
                      "identity_metadata_known": item.name.known and item.kind.known,
+                     "membership_display": membership.to_dict(),
                      "numbers": {name: obs.to_dict() for name, obs in nums.items()
                                  if obs.state != ObservationState.MISSING},
                      "scaling": {name: obs.to_dict() for name, obs in scaling.items()
@@ -125,11 +200,14 @@ def audit(snapshot, document):
             "inventory_sha256": expected["inventory_sha256"], "items": rows,
             "numeric_counts": {k: dict(v) for k, v in numeric_counts.items()},
             "scaling_counts": {k: dict(v) for k, v in scaling_counts.items()},
+            "membership_display_counts": dict(membership_counts),
+            "membership_label_review": _membership_review(rows, by_id),
             "inventory_modified": False, "live_verified": False, "recommendation": None,
             "scope": "Declared display fields for exact manual inventory instances. Null is an explicit "
                      "not-displayed declaration, not zero. Missing is not inapplicable. No actual item "
                      "ownership, context/profile verification, scaling formula, damage or gear rating. "
-                     "Comparison-unbound records observed comparison presentation only; no role or target is inferred."}
+                     "Comparison-unbound records observed comparison presentation only; no role or target is inferred. "
+                     "Membership display text, including clipped text, is never a canonical ID or evidence of activation."}
 
 # These are arithmetic differences between declared display numbers only.
 # Attack/defense can depend on the character or the comparison target, so
@@ -193,6 +271,9 @@ def _describe_swap_display(validated_audit, current_id, candidate_id):
             "current_context": current["display_context"] if current else None,
             "candidate_context": candidate["display_context"],
             "numeric_fields": numbers, "scaling_labels": scaling,
+            "membership_display": {"before": current["membership_display"] if current else None,
+                                   "after": candidate["membership_display"],
+                                   "status": "separate-label-observations"},
             "comparison_target_verified": False, "profile_verified_for_display": False,
             "inventory_modified": False, "live_verified": False, "recommendation": None,
             "scope": "Declared display text and limited arithmetic only. Context labels do not establish "
@@ -217,7 +298,9 @@ def compare_linked_displays(before_audit, after_audit, confirmed_links):
         same_context = (left == right and left["state"] == "observed"
                         and left["value"] in ("equipped", "inventory"))
         row.update(status="same-declared-context" if same_context else "context-unconfirmed",
-                   before_context=left, after_context=right)
+                   before_context=left, after_context=right,
+                   membership_display={"before": a["membership_display"], "after": b["membership_display"],
+                                       "status": "separate-label-observations"})
         for group, fields, output, label in (
                 ("numbers", NUMERIC_FIELDS, "numeric_fields", "field"),
                 ("scaling", SCALING_FIELDS, "scaling_labels", "attribute")):

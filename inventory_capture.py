@@ -309,7 +309,7 @@ def compare(before, after, links, *, before_display=_NO_DISPLAY, after_display=_
         indexes=({r["instance_id"]:r for r in display["items"]} for display in display_pair)
         x,y=indexes
         def display_rows(rows,index):
-            return [{k:index[row["instance_id"]][k] for k in ("instance_id","display_context","numbers","scaling")}
+            return [{k:index[row["instance_id"]][k] for k in ("instance_id","display_context","numbers","scaling","membership_display")}
                     for row in rows]
         for_review=[{"name":g["name"],"kind":g["kind"],"before":display_rows(g["before"],x),
                      "after":display_rows(g["after"],y),"status":"unlinked-display-descriptors"}
