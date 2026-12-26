@@ -6,7 +6,7 @@ import subprocess
 import sys
 import unittest
 
-from inventory import Coverage, InventoryError, Observation, Slot, Source, synthetic_demo
+from inventory import Coverage, InventoryError, Observation, ObservationState, Slot, Source, synthetic_demo
 from inventory_capture import audit, template
 
 
@@ -45,6 +45,46 @@ class CaptureBundleTests(unittest.TestCase):
         self.assertFalse(r["live_verified"]);self.assertFalse(r["inventory_modified"])
         self.assertIsNone(r["effects"]["catalogue"])
         self.assertEqual(json.dumps(d,sort_keys=True),before)
+
+    def test_field_evidence_separates_missing_inconsistent_and_observed_null(self):
+        a = replace(self.a, intrinsic_set_id=Observation.observed(None),
+                    assigned_grace_id=Observation.observed(None), locked=Observation.observed(False),
+                    weight_milli=Observation.observed(0), effect_requirements=Observation.observed(()))
+        b = replace(self.b, intrinsic_set_id=Observation(ObservationState.INCONSISTENT),
+                    assigned_grace_id=Observation.missing(), locked=Observation.missing(),
+                    weight_milli=Observation.missing(), effect_requirements=Observation.missing())
+        r = audit(template(replace(self.snap, items=(a, b))))
+        rows = r["item_field_evidence"]
+        self.assertEqual(rows["field_states"]["intrinsic_set_id"],
+                         {"observed": 1, "missing": 0, "inconsistent": 1})
+        self.assertEqual(rows["field_states"]["assigned_grace_id"],
+                         {"observed": 1, "missing": 1, "inconsistent": 0})
+        self.assertEqual(r["missing_item_field_counts"]["weight_milli"], 1)
+        self.assertEqual(r["missing_item_field_counts"]["effect_requirements"], 1)
+        gaps = {row["instance_id"]: row for row in rows["items_with_gaps"]}
+        self.assertIn("intrinsic_set_id", gaps[b.instance_id]["inconsistent_fields"])
+        self.assertNotIn("intrinsic_set_id", gaps[a.instance_id]["missing_fields"])
+        self.assertNotIn("weight_milli", gaps[a.instance_id]["missing_fields"])
+        self.assertEqual(gaps[a.instance_id]["unstructured_effect_indices"], [0])
+
+    def test_field_evidence_preserves_distinct_items_and_membership_conflicts(self):
+        a = replace(self.a, intrinsic_set_id=Observation.observed("example-set"),
+                    assigned_grace_id=Observation.observed("example-grace"))
+        r = audit(template(replace(self.snap, items=(a, self.b))))
+        rows = r["item_field_evidence"]
+        self.assertEqual(rows["conflicting_set_grace_items"], 1)
+        gaps = {row["instance_id"]: row for row in rows["items_with_gaps"]}
+        self.assertTrue(gaps[a.instance_id]["conflicting_set_grace"])
+        self.assertFalse(gaps[self.b.instance_id]["conflicting_set_grace"])
+        for counts in rows["field_states"].values():
+            self.assertEqual(sum(counts.values()), 2)
+        self.assertFalse(r["live_verified"])
+
+    def test_field_evidence_resolves_only_explicit_effect_display_rows(self):
+        r = audit(self.bundle())
+        gaps = {row["instance_id"]: row for row in r["item_field_evidence"]["items_with_gaps"]}
+        self.assertEqual(gaps[self.a.instance_id]["unstructured_effect_indices"], [])
+        self.assertEqual(gaps[self.b.instance_id]["unstructured_effect_indices"], [0])
 
     def test_declared_code_never_lookup_without_catalogue(self):
         d=self.bundle()
