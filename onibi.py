@@ -34,7 +34,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.46"
+VERSION = "0.1.47"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -686,7 +686,7 @@ def familiarity_self_test(backend):
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "inventory-diff", "inventory-diff-demo", "inventory-stock-template", "inventory-stock-audit", "inventory-stock-demo", "catalogue-inspect", "catalogue-audit", "catalogue-code-template", "catalogue-demo", "gear-demo", "gear-check", "gear-compare-demo", "gear-compare", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "core-fusion-demo", "core-fusion-check", "build-brief-demo", "build-brief-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "full-reference-observe", "locale-key-observe", "scaled-record-self-test", "_scaled_record_fixture", "diagnostic-session", "familiarity-session", "familiarity-self-test", "_familiarity_fixture", "diagnostic-session-self-test", "reference-self-test", "full-reference-self-test", "locale-key-self-test", "_locale_fixture", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "inventory-diff", "inventory-diff-demo", "inventory-stock-template", "inventory-stock-audit", "inventory-stock-demo", "catalogue-inspect", "catalogue-audit", "catalogue-code-template", "catalogue-demo", "gear-demo", "gear-check", "gear-compare-demo", "gear-compare", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "core-fusion-demo", "core-fusion-check", "build-brief-demo", "build-brief-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "full-reference-observe", "locale-key-observe", "scaled-record-self-test", "_scaled_record_fixture", "diagnostic-session", "equipment-view", "equipment-view-self-test", "familiarity-session", "familiarity-self-test", "_familiarity_fixture", "diagnostic-session-self-test", "reference-self-test", "full-reference-self-test", "locale-key-self-test", "_locale_fixture", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
     p.add_argument("--stock-evidence",help="Explicit local same-revision stock evidence JSON")
     p.add_argument("--after-inventory",help="Newer explicit local inventory JSON for inventory-diff only")
@@ -695,7 +695,8 @@ def main(argv=None) -> int:
     p.add_argument("--catalogue-order",choices=["catalogue","reversed","unknown"],help="Explicit byte order, default unknown")
     p.add_argument("--code-observations",help="Explicit same-revision manual code observation JSON")
     p.add_argument("--measurement", choices=["reference","locale-key","scaled-record","record-topology","record-lattice","record-neighbors","equipment-preview"], help="Fixed user-selected diagnostic-session measurement")
-    p.add_argument("--session-dir", help="Fresh absolute local diagnostic session directory")
+    p.add_argument("--session-dir", help="Absolute local diagnostic session directory; fresh for a measurement, existing for a view")
+    p.add_argument("--equipment-label",action="append",help="Optional code|display label, equipment-view only")
     p.add_argument("--record-a", help="First catalogue hex|level|familiarity hypothesis")
     p.add_argument("--record-b", help="Second catalogue hex|level|familiarity hypothesis")
     p.add_argument("--equipment-model",action="append",help="Declared equipment role|exact four-hex code, no level or familiarity")
@@ -766,7 +767,8 @@ def main(argv=None) -> int:
     if args.measurement=="record-neighbors" and args.record_d is None:p.error("Neighbor measurement requires four exact anchors")
     if args.measurement is not None and args.command!="diagnostic-session":
         p.error("--measurement requires diagnostic-session")
-    if (args.command in ("diagnostic-session","familiarity-session")) != (args.session_dir is not None):
+    if args.equipment_label is not None and args.command!="equipment-view":p.error("--equipment-label only for equipment-view")
+    if (args.command in ("diagnostic-session","familiarity-session","equipment-view")) != (args.session_dir is not None):
         p.error("--session-dir is required for a diagnostic-session or familiarity-session")
     if (args.command=="gear-plan-multi") != (args.goal is not None):
         p.error("Repeat --goal for gear-plan-multi only")
@@ -801,6 +803,15 @@ def main(argv=None) -> int:
         except (RuntimeError,ValueError,OSError,ProbeError,KeyboardInterrupt):
             print(json.dumps({"version":VERSION,"status":"unavailable","reason":"Invalid scope or local game access unavailable","inventory":"unverified"}))
             return 2
+    if args.command in ("equipment-view","equipment-view-self-test"):
+        if args.offline or args.input_file is not None or any(v is not None for v in (*anchor_args,args.diff_a,args.diff_b,args.record_a,args.record_b,args.segment)):
+            p.error("Equipment view uses only a local session report; no game options")
+        from equipment_view import EquipmentView,launch_view,view_self_test
+        try:
+            result=view_self_test(VERSION) if args.command=="equipment-view-self-test" else launch_view(EquipmentView(Path(args.session_dir),args.equipment_label))
+            print(json.dumps({"version":VERSION,**result}));return 0
+        except (RuntimeError,ValueError,OSError):
+            print(json.dumps({"version":VERSION,"status":"unavailable","reason":"Equipment view or local report unavailable","live_verified":False}));return 2
     if args.command=="diagnostic-session-self-test":
         from diagnostic_session import session_self_test,SessionError
         try:

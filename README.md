@@ -2,6 +2,14 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.47 — equipment evidence window
+
+Open an existing explicit local equipment-preview diagnostic folder in a native, dark Onibi window, with all eleven declared roles, read candidate level and weapon familiarity, optional known model display names, explicit unknown helmet, and honest partial/old/closed/withheld status. It reads only bounded `session.json`, `result-1..3.json`, and optional `closed.json` from the exact selected folder; rejects links, malformed, replaced, mismatched-session/build/sequence and promoted ownership reports. A new accepted measurement replaces displayed fields; withheld or invalid reports hide prior values. It refreshes the local report display while the finite session is open but never sends a refresh request, attaches to the game, modifies files, or promotes candidate fields to the owned inventory. Pin above other windows only if chosen.
+
+    Onibi.exe equipment-view --session-dir C:\Dev\Onibi\diagnostic-013 --equipment-label "A1B2|Example Fists"
+
+Use the actual existing session folder and optional exact-code display labels. Supports v0.1.45–0.1.47 measurement reports; previous closed reports are labelled last capture, not live. The Windows packaged/installed UI smoke test opens a fictional report and verifies all 11 rows including unknown head. No user game data included.
+
 ## v0.1.46 — pinned equipment refresh, instead of repeated memory discovery
 
 The validated known-model equipment preview now binds its single rechecked candidate cohort privately to the existing finite user-started session. The initial measurement still does a bounded discovery. A permitted fixed `refresh` request within that same session reads only the original declared headers twice (320 bytes for ten models), verifying exact model code, plausible level/weapon familiarity and original region. The output explicitly labels `pinned-cohort-refresh`, includes initial discovery coverage separately, fresh candidate fields and `refresh_read_bytes`, no location or address. If a pinned model, map or field recheck changes incompatibly, permanently withhold the candidate for that session; no rediscovery or stale fields. Same-model instances still cannot be distinguished and global uniqueness, equipment slot identity, owned inventory and effects are unverified. No new command channel; existing maximum three measurements, two refreshes, 120-second minimum interval and session expiration remain. User controls the session, no background starts or game writes. Windows synthetic fixture verifies that refresh reads only the retained exact headers; tests verify changed values and fail-closed behavior.
