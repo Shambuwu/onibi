@@ -195,6 +195,14 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                                 next_button.invoke()
                             if title.cget("text") != "Display · Base Attack" or "300 → 320 (+20 displayed difference)" not in detail.cget("text"):
                                 raise CompanionError("Display comparison card missing")
+                        if model.effect_path is not None or model.bundle:
+                            for _ in range(len(model.cards)):
+                                if title.cget("text")=="Swap effect · Example gold":
+                                    break
+                                next_button.invoke()
+                            if (title.cget("text")!="Swap effect · Example gold" or
+                                    "Displayed difference: -0.8 percentage points" not in detail.cget("text")):
+                                raise CompanionError("Effect display comparison missing")
                         if model.forge_path is not None:
                             for text_label,expected in (("Forge · a","Fits declared budget and reserves"),
                                                         ("Forge · b","Reserve shortfall: 1 example-material"),
@@ -254,6 +262,15 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                             reload_button.invoke()
                             if not any(c.title=="Swap · Agility estimate" for c in model.cards):
                                 raise CompanionError("Restored gear context did not restore advice")
+                        if model.effect_path is not None or model.bundle:
+                            test_reload("effects")
+                            reload_button.invoke()
+                            if title.cget("text")!="Capture withheld" or len(model.cards)!=1:
+                                raise CompanionError("Invalid effect evidence did not clear advice")
+                            test_reload("restore")
+                            reload_button.invoke()
+                            if not any(c.title=="Swap effect · Example gold" for c in model.cards):
+                                raise CompanionError("Restored effect evidence did not restore comparison")
                         test_reload(False)
                         reload_button.invoke()
                         if title.cget("text")!="Capture withheld" or model.card.pose is not Pose.ALERT or len(model.cards)!=1:
@@ -309,6 +326,7 @@ def self_test_capture(*,bundle=False):
     from gear_compare import compare_fixture
     from item_display_stats import template as display_template
     from gear_context import template as gear_template
+    from effect_catalogue import template as effect_template
     from forge_recipe import example_forge
     from skill_plan import example_plan
     with TemporaryDirectory() as folder:
@@ -320,9 +338,15 @@ def self_test_capture(*,bundle=False):
         forge_path=Path(folder)/"forge.json"
         skill_path=Path(folder)/"skills.json"
         gear_path=Path(folder)/"gear-context.json"
+        effect_path=Path(folder)/"effects.json"
         _,skills=example_plan()
         _,_,budget,progress=brief_fixture()
         snap,profile,slot,candidate=compare_fixture()
+        observed_effects=((("Example gold","+3.4%"),("Example Ki","+5.5%")),
+                          (("Example Ki","+5.5%"),("Example gold","+2.6%")))
+        snap=replace(snap,items=tuple(replace(item,familiarity=Observation.observed(fam),
+                    effects=Observation.observed(tuple(name+" "+value for name,value in effects)))
+                    for item,fam,effects in zip(snap.items,(100,0),observed_effects)))
         stamp=replace(snap.before,source=Source.MANUAL)
         def write_revision(n):
             new=replace(stamp,revision=n)
@@ -337,6 +361,14 @@ def self_test_capture(*,bundle=False):
                     for kind in ("gear","stacks"):
                         count=len(captured.items) if loc=="carried" and kind=="gear" else 0
                         stock["locations"][loc][kind]={"coverage":"complete","independent_record_count":Observation.observed(count).to_dict()}
+            effects=effect_template(captured)
+            for item,values in zip(captured.items,observed_effects):
+                for row,(name,value) in zip(effects["rows"][item.instance_id],values):
+                    row["observation"]=Observation.observed({"name":name,"display_value":value,"code":None,"order":None}).to_dict()
+            if bundle:
+                document["effects"]=effects
+            else:
+                effect_path.write_text(json.dumps(effects),encoding="utf-8")
             path.write_text(json.dumps(document),encoding="utf-8")
             display=display_template(captured)
             for item,context,value in zip(captured.items,("equipped","comparison-candidate"),(300,320)):
@@ -360,7 +392,12 @@ def self_test_capture(*,bundle=False):
         def mutate(valid):
             if valid=="skill": skill_path.write_text("null",encoding="utf-8")
             elif valid=="gear": gear_path.write_text("null",encoding="utf-8")
+            elif valid=="effects":
+                if bundle:
+                    broken=json.loads(path.read_text(encoding="utf-8"));broken["effects"]=None
+                    path.write_text(json.dumps(broken),encoding="utf-8")
+                else: effect_path.write_text("null",encoding="utf-8")
             elif valid=="restore": write_revision(1)
             elif valid: write_revision(2)
             else: forge_path.write_text("null",encoding="utf-8")
-        return launch_companion(self_test=True,model=CaptureModel(path,profile_path,loadout_path,progress_path,comparison=(slot,candidate),bundle=bundle,display_path=display_path,forge_path=forge_path,skill_path=skill_path,gear_path=gear_path),test_reload=mutate)
+        return launch_companion(self_test=True,model=CaptureModel(path,profile_path,loadout_path,progress_path,comparison=(slot,candidate),bundle=bundle,display_path=display_path,forge_path=forge_path,skill_path=skill_path,gear_path=gear_path,effect_path=None if bundle else effect_path),test_reload=mutate)
