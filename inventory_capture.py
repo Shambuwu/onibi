@@ -139,7 +139,10 @@ def links_template(before, after):
             "after_capture_sha256": _capture_fingerprint(after), "confirmed_links": []}
 
 
-def compare(before, after, links):
+_NO_DISPLAY = object()
+
+
+def compare(before, after, links, *, before_display=_NO_DISPLAY, after_display=_NO_DISPLAY):
     """Only explicit one-to-one user-declared links are comparable.
 
     Equal IDs and equal model descriptions are not automatically identities.
@@ -150,6 +153,12 @@ def compare(before, after, links):
     from inventory_delta import ITEM_FIELDS, _difference
 
     a, b, ra, rb = _pair(before, after)
+    display_pair = None
+    if before_display is not _NO_DISPLAY or after_display is not _NO_DISPLAY:
+        if before_display is _NO_DISPLAY or after_display is _NO_DISPLAY:
+            raise InventoryError("Both explicit display sidecars are required")
+        from item_display_stats import audit as audit_display
+        display_pair = (audit_display(a, before_display), audit_display(b, after_display))
     d = _object(links, ("capture_link_schema_version", "source", "session", "character",
                         "build_sha256", "before_revision", "after_revision", "before_capture_sha256",
                         "after_capture_sha256", "confirmed_links"))
@@ -214,10 +223,18 @@ def compare(before, after, links):
         return [{"instance_id":key,"status":"unlinked",
                  "same_display_model_candidates":opposite[model_key(item)] if model_key(item) is not None else None}
                 for key,item in sorted(items.items()) if key not in used]
-    return {"status":"manual-capture-comparison","before_revision":s.revision,
+    result = {"status":"manual-capture-comparison","before_revision":s.revision,
             "after_revision":b.before.revision,"confirmed_links":rows,
             "unlinked_before":unlinked(old,used_old,next_counts),
             "unlinked_after":unlinked(new,used_new,prev_counts),
             "inventory_modified":False,"live_verified":False,
             "scope":"Explicit one-to-one declared links and independently observed fields only; "
                     "unlinked records do not imply acquisitions, losses, ownership or actual moves."}
+
+    if display_pair is not None:
+        from item_display_stats import compare_linked_displays
+        result["display_evidence"] = {
+            "before_display_sha256": _capture_fingerprint(before_display),
+            "after_display_sha256": _capture_fingerprint(after_display),
+            **compare_linked_displays(*display_pair, rows)}
+    return result
