@@ -139,6 +139,70 @@ def links_template(before, after):
             "after_capture_sha256": _capture_fingerprint(after), "confirmed_links": []}
 
 
+def _duplicate_model_review(a, b, old, new, used_old, used_new, before, after, ra, rb):
+    """Group unlinked exact display models without suggesting any instance pairing.
+
+    Each instance appears at most once; no Cartesian products or similarity
+    scores. All descriptors stay independent observations, including changes
+    that could happen to an actual item between captures.
+    """
+    from collections import defaultdict
+    from inventory import Observation
+    from inventory_stock import _location
+
+    def group(items, used):
+        result=defaultdict(list)
+        for key,item in items.items():
+            if key not in used and item.name.known and item.kind.known:
+                result[(item.name.value,item.kind.value)].append(item)
+        return result
+
+    def context(snapshot,bundle,report):
+        equipped=defaultdict(list)
+        for slot,obs in snapshot.equipped:
+            if obs.known and obs.value is not None:
+                equipped[obs.value].append(slot.value)
+        conflicts=set(report["stock"]["equipped_storehouse_conflicts"])
+        return equipped,conflicts,bundle,report
+
+    def rows(items,ctx):
+        equipped,conflicts,bundle,report=ctx
+        out=[]
+        for item in sorted(items,key=lambda i:i.instance_id):
+            key=item.instance_id
+            raw=bundle["stock"]["gear_locations"].get(key)
+            loc=_location(raw) if raw is not None else Observation.missing()
+            conflict=(key in conflicts or loc.known and
+                      report["stock"]["locations"][loc.value.value]["gear"]["status"]=="conflicting-evidence")
+            # Show the original declaration, but do not represent a conflicting
+            # location as reliable or infer an unequipped item from absent slots.
+            values=item.to_dict()
+            out.append({"instance_id":key,
+                        "observations":{f:values[f] for f in ITEM_FIELDS if f not in ("name","kind")},
+                        "location":loc.to_dict(),
+                        "location_status":"conflicting" if conflict else "declared" if loc.known else loc.state.value,
+                        "reported_slot_references":equipped[key]})
+        return out
+
+    left,right=group(old,used_old),group(new,used_new)
+    groups=[]
+    ca,cb=context(a,before,ra),context(b,after,rb)
+    # Only groups with visible model on both sides and ambiguity on at least
+    # one side. Unique names remain ordinary unlinked candidates.
+    for name,kind in sorted(left.keys() & right.keys()):
+        l,r=left[(name,kind)],right[(name,kind)]
+        if len(l)==len(r)==1:
+            continue
+        groups.append({"name":name,"kind":kind,
+                       "before":rows(l,ca),"after":rows(r,cb),
+                       "status":"unlinked-duplicate-model"})
+    return {"groups":groups,"group_count":len(groups),
+            "scope":"Independent declared descriptors for ambiguous exact displayed models. "
+                     "Every row is still unlinked; mutable fields, slot references and locations "
+                     "do not establish identity, ownership, acquisitions or transfers.",
+            "live_verified":False}
+
+
 _NO_DISPLAY = object()
 
 
@@ -233,14 +297,27 @@ def compare(before, after, links, *, before_display=_NO_DISPLAY, after_display=_
             "after_revision":b.before.revision,"confirmed_links":rows,
             "unlinked_before":unlinked(old,used_old,next_counts),
             "unlinked_after":unlinked(new,used_new,prev_counts),
+            "duplicate_model_review":_duplicate_model_review(a,b,old,new,used_old,used_new,before,after,ra,rb),
             "inventory_modified":False,"live_verified":False,
             "scope":"Explicit one-to-one declared links and independently observed fields only; "
                     "unlinked records do not imply acquisitions, losses, ownership or actual moves."}
 
     if display_pair is not None:
         from item_display_stats import compare_linked_displays
+        # These are independent per-capture display descriptors, not deltas or
+        # a proposed match. Do not copy entire audit reports or pair candidates.
+        indexes=({r["instance_id"]:r for r in display["items"]} for display in display_pair)
+        x,y=indexes
+        def display_rows(rows,index):
+            return [{k:index[row["instance_id"]][k] for k in ("instance_id","display_context","numbers","scaling")}
+                    for row in rows]
+        for_review=[{"name":g["name"],"kind":g["kind"],"before":display_rows(g["before"],x),
+                     "after":display_rows(g["after"],y),"status":"unlinked-display-descriptors"}
+                    for g in result["duplicate_model_review"]["groups"]]
         result["display_evidence"] = {
             "before_display_sha256": _capture_fingerprint(before_display),
             "after_display_sha256": _capture_fingerprint(after_display),
+            "duplicate_model_descriptors": for_review,
+            "duplicate_model_descriptors_scope":"Independent display declarations for unlinked duplicate models; no pairing, differences or identity claims.",
             **compare_linked_displays(*display_pair, rows)}
     return result
