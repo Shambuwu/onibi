@@ -119,14 +119,19 @@ def _display_value(obs):
 def display_pair_cards(display):
     if display["status"] == "withheld":
         return []
+    unbound = any(c is not None and c.get("state") == "observed"
+                  and c.get("value") == "comparison-unbound"
+                  for c in (display["current_context"], display["candidate_context"]))
     cards = [Card("Swap · Display evidence",
-                  "Declared display values only. Target and character profile unverified; no damage or rating predicted.",
+                  ("Comparison role unbound; separately observed values only, no delta or rating." if unbound else
+                   "Declared display values only. Target and character profile unverified; no damage or rating predicted."),
                   Pose.THINKING)]
     for row in display["numeric_fields"]:
         lhs, rhs = row["before"], row["after"]
         if (lhs is None or lhs["state"] == "missing") and rhs["state"] == "missing":
             continue
-        detail = f"{_display_value(lhs)} → {_display_value(rhs)}"
+        detail = (f"First: {_display_value(lhs)}; second: {_display_value(rhs)}" if unbound else
+                  f"{_display_value(lhs)} → {_display_value(rhs)}")
         if row["display_delta"] is not None:
             detail += f" ({row['display_delta']:+d} displayed difference)"
         elif row["status"] == "context-dependent-no-delta":
@@ -138,7 +143,8 @@ def display_pair_cards(display):
         lhs, rhs = row["before"], row["after"]
         if (lhs is None or lhs["state"] == "missing") and rhs["state"] == "missing":
             continue
-        detail = f"{_display_value(lhs)} → {_display_value(rhs)}; labels only, not ranked."
+        detail = (f"First: {_display_value(lhs)}; second: {_display_value(rhs)}; context unconfirmed." if unbound else
+                  f"{_display_value(lhs)} → {_display_value(rhs)}; labels only, not ranked.")
         cards.append(Card("Scaling · "+row["attribute"].title(),detail,Pose.THINKING))
     return cards
 
@@ -149,9 +155,16 @@ def display_summary_cards(report):
     n = sum(c["value-observed"] for c in counts.values())
     g = sum(c["value-observed"] for c in scaling.values())
     unknown = sum(c["missing"] + c["inconsistent"] for c in (*counts.values(), *scaling.values()))
-    return [Card("Item display evidence",
-                 f"{n} declared numbers; {g} scaling labels; {unknown} missing or inconsistent fields. Context not live-verified.",
-                 Pose.THINKING)]
+    unbound = sum(r["display_context"] == {"state": "observed", "value": "comparison-unbound"}
+                  for r in report["items"])
+    cards = [Card("Item display evidence",
+                  f"{n} declared numbers; {g} scaling labels; {unknown} missing or inconsistent fields. Context not live-verified.",
+                  Pose.THINKING)]
+    if unbound:
+        cards.append(Card("Unbound comparison cards",
+                          f"{unbound} displayed comparison declarations lack a confirmed role or target; no contextual differences.",
+                          Pose.THINKING))
+    return cards
 
 
 def forge_cards(result):
