@@ -12,6 +12,7 @@ from progression import read_progress_file
 from build_brief import build_brief
 from gear_compare import compare_swap
 from item_display_stats import audit as audit_display
+from forge_options import evaluate_options_document
 from dataclasses import dataclass
 from enum import Enum
 
@@ -133,13 +134,58 @@ def display_summary_cards(report):
                  Pose.THINKING)]
 
 
+def forge_cards(result):
+    cards=[Card("Forge · Keep your reserve",
+                f"{result['attempt_count']} declared attempts per alternative. Budget only; no roll ranking or confirmed access.",
+                Pose.THINKING)]
+    for variant in result["alternatives"]:
+        title="Forge · "+clean(variant["variant_id"],30)
+        status=variant["batch"]["status"]
+        if variant["status"]!="declared-preview":
+            detail="Quote withheld: inventory, menu or selection unconfirmed."
+            pose=Pose.ALERT
+        elif status=="insufficient":
+            deficits=[f"{'at least ' if r['required_exact'] is None else ''}{r['minimum_deficit']} {clean(r['id'],24)}" for r in variant["batch"]["rows"]
+                      if r["minimum_deficit"] is not None and r["minimum_deficit"]>0]
+            text=", ".join(deficits[:2])+(" and more" if len(deficits)>2 else "")
+            detail=f"Reserve shortfall: {text}. "
+            pose=Pose.ALERT
+        elif status=="affordable-with-declared-reserves":
+            detail="Fits declared budget and reserves. "
+            pose=Pose.THINKING
+        else:
+            detail="Budget unconfirmed; missing costs, balances, reserve or repeat quote. "
+            pose=Pose.THINKING
+        if variant["status"]=="declared-preview":
+            detail+=("Access declared unlocked." if variant["availability"]=="reported-unlocked" else
+                     "Reported locked." if variant["availability"]=="reported-locked" else "Access unconfirmed.")
+        cards.append(Card(title,clean(detail,160),pose))
+    # One reference variant keeps a 16-option comparison navigable.
+    # All pairwise details remain available through forge-options-check.
+    first=result["alternatives"][0]["variant_id"]
+    for row in result["pairwise_costs"]:
+        if row["left_variant"]!=first:
+            continue
+        if row["status"]=="cost-comparison-withheld":
+            continue
+        differences=[f"{clean(x['id'],24)} {x['right_minus_left']:+d}" for x in row["resources"] if x["right_minus_left"]]
+        text="; ".join(differences[:3]) or "Equal declared cost"
+        if len(differences)>3:
+            text+="; more in full comparison"
+        cards.append(Card("Forge · "+clean(row["right_variant"],19)+" vs "+clean(first,19),
+                          clean(text+" (batch cost difference only).",160),Pose.THINKING))
+    return cards
+
+
 _NO_DISPLAY = object()
+_NO_FORGE = object()
 
 
-def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=None,*,display_document=_NO_DISPLAY):
+def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=None,*,display_document=_NO_DISPLAY,forge_document=_NO_FORGE):
     if snapshot.before.source!=Source.MANUAL:
         raise InventoryError("Only explicit manual capture input is supported")
     display = audit_display(snapshot,display_document) if display_document is not _NO_DISPLAY else None
+    forge = evaluate_options_document(forge_document,snapshot) if forge_document is not _NO_FORGE else None
     brief=build_brief(snapshot,profile,budget,progress)
     if not snapshot.ready_for_comparison:
         return (Card("Capture incomplete","No equipment advice. Reload a complete matching capture.",Pose.ALERT),)
@@ -158,6 +204,8 @@ def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=Non
     if display is not None:
         cards.extend(display_summary_cards(display))
     cards.extend(review_cards(brief))
+    if forge is not None:
+        cards.extend(forge_cards(forge))
     counts=checked["set_counts"]
     for row in counts["known"]:
         name=clean(row["id"],36)
@@ -189,12 +237,14 @@ def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=Non
         cards.append(Card(clean(slot.value.replace("-"," ").title(),40),summary,pose))
     return tuple(cards)
 
-def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=None, comparison=None, *, display_document=_NO_DISPLAY):
+def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=None, comparison=None, *, display_document=_NO_DISPLAY, forge_document=_NO_FORGE):
     """Show declared evidence first; contradictory or partial stock cannot enable advice."""
     for auxiliary in (profile, budget, progress):
         if auxiliary is not None and (auxiliary.stamp != snapshot.before or auxiliary.stamp != snapshot.after):
             raise InventoryError("Capture auxiliary identity or revision does not match inventory")
     display = audit_display(snapshot,display_document) if display_document is not _NO_DISPLAY else None
+    if forge_document is not _NO_FORGE:
+        evaluate_options_document(forge_document,snapshot)
     consistent = report["declared_stock_and_inventory_consistent"]
     cards = [Card("Inventory capture evidence",
                   f"Revision {snapshot.before.revision} · {report['declared_inventory_rows']} declared gear rows. "
@@ -222,7 +272,7 @@ def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=N
                             f"{len(report['effects_unknown_for_items'])} items with unknown effects. No effect activation verified.",160),
                       Pose.THINKING))
     if consistent:
-        cards.extend(capture_cards(snapshot,profile,budget,progress,comparison,display_document=display_document))
+        cards.extend(capture_cards(snapshot,profile,budget,progress,comparison,display_document=display_document,forge_document=forge_document))
     elif display is not None:
         cards.extend(display_summary_cards(display))
     return tuple(cards)
@@ -236,7 +286,7 @@ class CaptureModel:
     """
     banner="ONIBI  /  LOCAL CAPTURE - NOT LIVE"
     next_label="Next card"
-    def __init__(self,path:Path,profile_path:Path|None=None,loadout_path:Path|None=None,progress_path:Path|None=None,comparison=None,*,bundle=False,display_path:Path|None=None):
+    def __init__(self,path:Path,profile_path:Path|None=None,loadout_path:Path|None=None,progress_path:Path|None=None,comparison=None,*,bundle=False,display_path:Path|None=None,forge_path:Path|None=None):
         self.path=path
         self.profile_path=profile_path
         self.loadout_path=loadout_path
@@ -244,6 +294,7 @@ class CaptureModel:
         self.comparison=comparison
         self.bundle=bundle
         self.display_path=display_path
+        self.forge_path=forge_path
         self._accepted=None
         self.cards=()
         self.index=0
@@ -273,8 +324,11 @@ class CaptureModel:
             progress=read_progress_file(self.progress_path) if self.progress_path is not None else None
             display_document=read_json_document(self.display_path) if self.display_path is not None else _NO_DISPLAY
             options={"display_document":display_document} if self.display_path is not None else {}
+            forge_document=read_json_document(self.forge_path) if self.forge_path is not None else _NO_FORGE
+            if self.forge_path is not None:
+                options["forge_document"]=forge_document
             digest=hashlib.sha256(json.dumps([obj.to_dict() if obj is not None else None
-                                             for obj in (snapshot,profile,budget,progress)]+[_capture_fingerprint(document) if document is not None else None, display_document if self.display_path is not None else None],sort_keys=True).encode("ascii")).digest()
+                                             for obj in (snapshot,profile,budget,progress)]+[_capture_fingerprint(document) if document is not None else None, display_document if self.display_path is not None else None, forge_document if self.forge_path is not None else None],sort_keys=True).encode("ascii")).digest()
             if self._accepted is not None:
                 old,digest_old=self._accepted
                 if snapshot.before.identity!=old.identity:

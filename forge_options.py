@@ -76,10 +76,14 @@ def compare_options(snapshot,previews):
                     "without resource conversion, outcome equivalence, probability or optimal variant inference."}
 
 
-def read_options_file(path:Path,snapshot):
-    d=_object(read_json_document(path),("forge_options_schema_version","previews"))
+def evaluate_options_document(document,snapshot):
+    d=_object(document,("forge_options_schema_version","previews"))
     if type(d["forge_options_schema_version"]) is not int or d["forge_options_schema_version"]!=1:
         raise InventoryError("Unsupported Forge options schema")
     if type(d["previews"]) is not list or not 2<=len(d["previews"])<=MAX_VARIANTS:
         raise InventoryError("Forge option comparison requires 2–16 previews")
     return compare_options(snapshot,tuple(parse_manual_forge(p) for p in d["previews"]))
+
+
+def read_options_file(path:Path,snapshot):
+    return evaluate_options_document(read_json_document(path),snapshot)
