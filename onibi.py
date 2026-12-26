@@ -34,7 +34,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.43"
+VERSION = "0.1.44"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -456,7 +456,16 @@ def reference_self_test(backend,full=False,locale=False,scaled=False):
                         closure=run_session(target,lambda:neighbors,VERSION,measurement="record-neighbors-header",now=lambda:0,sleep=stop,report=lambda _:None)
                         manifest=json.loads((target/"session.json").read_text(encoding="utf-8"));aggregate=json.loads((target/"result-1.json").read_text(encoding="utf-8"))
                         if closure!={"status":"user-stopped","measurements":1} or manifest["measurement"]!="record-neighbors-header" or aggregate["status"]!="record-neighbor-observation" or aggregate["session"]!=manifest["session"] or aggregate["sequence"]!=1:raise ProbeError("Neighbor session protocol mismatch")
-                    return {**result,"status":"pass","fixture":"synthetic-scaled-record-child","topology_fixture":top,"topology_session_protocol_verified":True,"lattice_fixture":lattice,"lattice_session_protocol_verified":True,"neighbor_fixture":neighbors,"neighbor_session_protocol_verified":True}
+                    from equipment_observe import run_equipment_preview,ROLES
+                    models=[f"{r}|A0{i+1:02X}" for i,r in enumerate(r for r in ROLES if r!="head")]
+                    equipment=run_equipment_preview(FixtureBackend(),handle,models)
+                    if equipment["preview_status"]!="candidate-fields-observed" or [x["level_candidate"] for x in equipment["candidate_fields"]]!=list(range(51,61)) or equipment["omitted_roles"]!=["head"]:raise ProbeError("Equipment preview fixture mismatch")
+                    with TemporaryDirectory() as temp:
+                        target=Path(temp)/"equipment-session"
+                        closure=run_session(target,lambda:equipment,VERSION,measurement="equipment-preview-header",now=lambda:0,sleep=stop,report=lambda _:None)
+                        manifest=json.loads((target/"session.json").read_text(encoding="utf-8"));aggregate=json.loads((target/"result-1.json").read_text(encoding="utf-8"))
+                        if closure!={"status":"user-stopped","measurements":1} or manifest["measurement"]!="equipment-preview-header" or aggregate["status"]!="equipment-preview-observation" or aggregate["session"]!=manifest["session"] or aggregate["sequence"]!=1:raise ProbeError("Equipment preview session protocol mismatch")
+                    return {**result,"status":"pass","fixture":"synthetic-scaled-record-child","topology_fixture":top,"topology_session_protocol_verified":True,"lattice_fixture":lattice,"lattice_session_protocol_verified":True,"neighbor_fixture":neighbors,"neighbor_session_protocol_verified":True,"equipment_fixture":equipment,"equipment_session_protocol_verified":True}
                 if locale:
                     from locale_key_observe import run_locale_key
                     result=run_locale_key(FixtureBackend(),handle,a,b)
@@ -497,6 +506,8 @@ def scaled_record_fixture_process():
         data[at:at+2]=bytes.fromhex(code)
         data[at+6:at+8]=struct.pack("<H",level)
         data[at+12:at+16]=struct.pack("<I",raw)
+    for i in range(10):
+        at=5200+i*136;data[at:at+2]=bytes.fromhex(f"A0{i+1:02X}");struct.pack_into("<H",data,at+6,51+i);struct.pack_into("<I",data,at+12,1200+i*100)
     C.memmove(address,bytes(data),len(data))
     print(json.dumps({"address":address,"length":len(data)}),flush=True)
     sys.stdin.readline()
@@ -680,10 +691,11 @@ def main(argv=None) -> int:
     p.add_argument("--catalogue-code",action="append",help="Exact four-hex code for catalogue-inspect, up to 64")
     p.add_argument("--catalogue-order",choices=["catalogue","reversed","unknown"],help="Explicit byte order, default unknown")
     p.add_argument("--code-observations",help="Explicit same-revision manual code observation JSON")
-    p.add_argument("--measurement", choices=["reference","locale-key","scaled-record","record-topology","record-lattice","record-neighbors"], help="Fixed user-selected diagnostic-session measurement")
+    p.add_argument("--measurement", choices=["reference","locale-key","scaled-record","record-topology","record-lattice","record-neighbors","equipment-preview"], help="Fixed user-selected diagnostic-session measurement")
     p.add_argument("--session-dir", help="Fresh absolute local diagnostic session directory")
     p.add_argument("--record-a", help="First catalogue hex|level|familiarity hypothesis")
     p.add_argument("--record-b", help="Second catalogue hex|level|familiarity hypothesis")
+    p.add_argument("--equipment-model",action="append",help="Declared equipment role|exact four-hex code, no level or familiarity")
     p.add_argument("--neighbor-code",action="append",help="Known additional four-hex game model code, record-neighbors only; max 16")
     p.add_argument("--record-c",help="Third lattice anchor, catalogue hex|level|familiarity")
     p.add_argument("--record-d",help="Optional fourth lattice anchor, catalogue hex|level|familiarity")
@@ -746,6 +758,7 @@ def main(argv=None) -> int:
     if (args.record_c is not None or args.record_d is not None) and args.measurement not in ("record-lattice","record-neighbors"):
         p.error("Third/fourth record only permitted for lattice or neighbor measurement")
     if args.measurement in ("record-lattice","record-neighbors") and args.record_c is None:p.error("Record-lattice requires three or four known records")
+    if (args.measurement=="equipment-preview")!=(args.equipment_model is not None):p.error("--equipment-model required only for equipment-preview")
     if (args.measurement=="record-neighbors")!=(args.neighbor_code is not None):p.error("--neighbor-code required only for record-neighbors")
     if args.measurement=="record-neighbors" and args.record_d is None:p.error("Neighbor measurement requires four exact anchors")
     if args.measurement is not None and args.command!="diagnostic-session":
@@ -793,6 +806,18 @@ def main(argv=None) -> int:
         except (SessionError,OSError,ValueError):
             print(json.dumps({"version":VERSION,"status":"unavailable","reason":"Diagnostic session fixture failed"}))
             return 2
+    if args.command=="diagnostic-session" and args.measurement=="equipment-preview":
+        if not args.offline or args.expected_build is None or args.expected_size is None or any(v is not None for v in (args.diff_a,args.diff_b,args.record_a,args.record_b,args.segment,args.input_file,*anchor_args[2:])):
+            p.error("Equipment preview requires offline exact build/size and explicit model roles only")
+        from full_reference_observe import bind_game_full_reference
+        from diagnostic_session import run_session,SessionError
+        from anchor_observe import AnchorError
+        try:
+            with bind_game_full_reference(WinReadOnly(),None,None,args.expected_build,args.expected_size,select_game=select_game,fingerprint_file=fingerprint_file,preset="equipment-preview",equipment_models=args.equipment_model,progress=lambda phase,n,total:print(f"{phase}: {n/1024**3:.2f} / {total/1024**3:.2f} GiB",file=sys.stderr,flush=True)) as measure:
+                result=run_session(Path(args.session_dir),measure,VERSION,measurement="equipment-preview-header",report=lambda msg:print(msg,flush=True))
+                return 0 if result["status"] in ("completed","session-expired","user-stopped") else 2
+        except (SessionError,AnchorError,ProbeError,ValueError,OSError,KeyboardInterrupt):
+            print(json.dumps({"version":VERSION,"status":"unavailable","reason":"Invalid scope or local game access unavailable","inventory":"unverified"}));return 2
     if args.command in ("diagnostic-session","full-reference-observe","locale-key-observe"):
         neighbors=args.measurement=="record-neighbors"
         lattice=args.measurement in ("record-lattice","record-neighbors")
