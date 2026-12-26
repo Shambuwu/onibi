@@ -188,7 +188,7 @@ class EquipmentPreviewSession:
                 if not scan['coverage_complete'] or not scan['eligible_map_stable']:
                     self._pinned=None;self._first.update(preview_status='withheld',candidate_fields=[],reason='transition-requires-stable-complete-baseline')
             if self.effect_anchors:
-                from effect_observe import withheld,probe
+                from effect_observe import withheld,probe,local_positive
                 scan=self._first['scan']
                 self._effects_enabled=bool(self._pinned and scan['coverage_complete'] and scan['eligible_map_stable'])
                 if self._effects_enabled:
@@ -196,10 +196,23 @@ class EquipmentPreviewSession:
                     expected={k:(self.models[k],*self._baseline[k]) for k in row}
                     self._first['effect_observation']=probe(self.backend,self.handle,r,row,expected,self.effect_anchors)
                     if self._first['effect_observation']['status']=='withheld':self._effects_enabled=False
-                else:self._first['effect_observation']=withheld(self.effect_anchors,'stable-complete-pinned-cohort-required')
+                else:
+                    self._first['effect_observation']=withheld(self.effect_anchors,'stable-complete-pinned-cohort-required')
+                    # Complete acquisition with a successful but changed final
+                    # map can still support one strictly local positive check.
+                    # Never enable ordinary effect refresh or global evidence.
+                    if (self._pinned and scan['coverage_complete']
+                            and scan['eligible_map_stable'] is False
+                            and scan['eligible_map_recheck']=='changed'
+                            and scan['stop']=='address-space-end'
+                            and self._first['complete_candidate_cohorts']==1):
+                        r,row=self._pinned
+                        expected={k:(self.models[k],*self._baseline[k]) for k in row}
+                        self._first['local_effect_observation']=local_positive(
+                            self.backend,self.handle,r,row,expected,self.effect_anchors)
             return self._first
         self._refreshes+=1
-        result={k:v for k,v in self._first.items() if k not in ('scan','preview_status','candidate_fields','reason','measurement_kind','effect_observation')}
+        result={k:v for k,v in self._first.items() if k not in ('scan','preview_status','candidate_fields','reason','measurement_kind','effect_observation','local_effect_observation')}
         result.update(measurement_kind='pinned-cohort-refresh',discovery_scan=self._first['scan'],scan=None,refresh_read_bytes=0,preview_status='withheld',candidate_fields=[],global_uniqueness_verified=False)
         result['coverage_caveat']='Retained model cohort from initial discovery only; no new search, global uniqueness, equipped slot or inventory completeness established.'
         expected=dict(self.models)

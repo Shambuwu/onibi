@@ -47,13 +47,16 @@ def scan_pass(backend,handle,collector,overlap,*,budget=MAX_BYTES,seconds=MAX_SE
     if not plan:stop="no-eligible-regions"
     elif changed and stop=="address-space-end": stop="region-map-changed"
     complete_coverage=bool(plan) and complete==len(plan) and read==total and stop=="address-space-end"
-    stable=None
+    stable=None;map_recheck="not-attempted"
     if complete_coverage:
-        try: stable=plan==tuple(r for r in checked_map(backend,handle) if eligible(r))
-        except (RuntimeError,OSError): stable=False
+        try:
+            stable=plan==tuple(r for r in checked_map(backend,handle) if eligible(r))
+            map_recheck="unchanged" if stable else "changed"
+        except (RuntimeError,OSError):
+            stable=False;map_recheck="query-failed"
     return {"read_bytes":read,"eligible_bytes":total,"eligible_regions":len(plan),
             "regions_completed":complete,"skipped_changed_regions":changed,
-            "coverage_complete":complete_coverage,"eligible_map_stable":stable,
+            "coverage_complete":complete_coverage,"eligible_map_stable":stable,"eligible_map_recheck":map_recheck,
             "duration_ms":round((now()-start)*1000),"stop":stop}
 
 def run_full_reference(backend,handle,a,b,*,budget=MAX_BYTES,seconds=MAX_SECONDS,now=time.monotonic,progress=None):

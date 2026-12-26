@@ -83,3 +83,22 @@ def probe(backend,handle,region,positions,expected,groups):
     result.update(status="known-effect-id-candidates-observed",orientations=orientations)
     result.pop("reason",None)
     return result
+
+
+def local_positive(backend,handle,region,positions,expected,groups):
+    """One known local cohort, not a complete-map comparison.
+
+    Only an orientation corroborating every declared group exactly once
+    may be exposed. A failed/absent match is never negative evidence.
+    """
+    result=probe(backend,handle,region,positions,expected,groups)
+    result["scope"]="Positive local known-effect-ID evidence only; no global uniqueness, layout, magnitude, ownership or absence claims."
+    result["global_uniqueness_verified"]=False
+    if result["status"]=="withheld":return result
+    positive=[row for row in result["orientations"] if row["all_declared_groups_once"]]
+    result["orientations"]=positive
+    if positive:result["status"]="known-local-effect-id-candidates-observed"
+    else:
+        result["status"]="withheld"
+        result["reason"]="no-fully-corroborated-local-orientation"
+    return result

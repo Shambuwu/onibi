@@ -77,7 +77,68 @@ class EffectEvidenceTests(unittest.TestCase):
         b=EffectProbeBackend();extra=Region(BASE+12288,64,0x1000,0x04,0x20000);b.map.append(extra);old=b.region_at
         b.region_at=lambda h,a:Region(extra.base,64,0x1000,0x02,0x20000) if a==extra.base else old(h,a)
         r=EquipmentPreviewSession(b,None,MODELS,effect_anchors=ANCHORS).measure(now=lambda:0)
-        self.assertEqual(r["preview_status"],"candidate-fields-observed-partial-scan");self.assertEqual(r["effect_observation"]["read_bytes"],0)
+        self.assertEqual(r["preview_status"],"candidate-fields-observed-partial-scan");self.assertEqual(r["effect_observation"]["read_bytes"],0);self.assertNotIn('local_effect_observation',r)
+
+    def changed_final_map_backend(self,fail=False):
+        b=EffectProbeBackend();old=b.regions;calls=0
+        def regions(h):
+            nonlocal calls
+            calls+=1
+            if calls>=3:
+                if fail:raise OSError("map query failed")
+                return iter([*old(h),Region(BASE+12288,64,0x1000,0x04,0x20000)])
+            return old(h)
+        b.regions=regions
+        return b
+
+    def test_complete_changed_final_map_only_positive_local_effects(self):
+        b=self.changed_final_map_backend();s=EquipmentPreviewSession(b,None,MODELS,effect_anchors=ANCHORS)
+        r=s.measure(now=lambda:0)
+        self.assertTrue(r['scan']['coverage_complete'])
+        self.assertEqual(r['scan']['eligible_map_recheck'],'changed')
+        self.assertEqual(r['effect_observation']['status'],'withheld')
+        self.assertEqual(r['effect_observation']['read_bytes'],0)
+        local=r['local_effect_observation']
+        self.assertEqual(local['status'],'known-local-effect-id-candidates-observed')
+        self.assertFalse(local['global_uniqueness_verified']);self.assertFalse(local['live_effect_layout_verified'])
+        self.assertEqual(local['read_bytes'],240)
+        self.assertEqual([x['orientation_hypothesis'] for x in local['orientations']],['catalogue-word'])
+        self.assertNotIn(str(0xF1234567),json.dumps(local))
+        b.reads.clear();refresh=s.measure(now=lambda:0)
+        self.assertNotIn('local_effect_observation',refresh)
+        self.assertEqual(refresh['effect_observation']['read_bytes'],0)
+        self.assertTrue(all(n==16 for _,n in b.reads))
+
+    def test_final_map_query_failure_never_reads_local_effects(self):
+        b=self.changed_final_map_backend(fail=True)
+        r=EquipmentPreviewSession(b,None,MODELS,effect_anchors=ANCHORS).measure(now=lambda:0)
+        self.assertEqual(r['scan']['eligible_map_recheck'],'query-failed')
+        self.assertEqual(r['effect_observation']['status'],'withheld');self.assertNotIn('local_effect_observation',r)
+        self.assertFalse(any(n==4 for _,n in b.reads))
+
+    def test_missing_local_effect_is_not_negative_evidence(self):
+        b=self.changed_final_map_backend();struct.pack_into('<I',b.data,512+48,0)
+        r=EquipmentPreviewSession(b,None,MODELS,effect_anchors=ANCHORS).measure(now=lambda:0)
+        local=r['local_effect_observation'];self.assertEqual(local['status'],'withheld')
+        self.assertEqual(local['reason'],'no-fully-corroborated-local-orientation')
+        self.assertEqual(local['orientations'],[]);self.assertEqual(local['read_bytes'],240)
+
+    def test_local_effect_changed_between_reads_withholds(self):
+        b=self.changed_final_map_backend();old=b.read_exact;visits=0
+        def read(h,a,n):
+            nonlocal visits
+            if a==BASE+512+48 and n==4:
+                visits+=1;struct.pack_into('<I',b.data,512+48,0xAAED if visits==1 else 0xABCD)
+            return old(h,a,n)
+        b.read_exact=read;r=EquipmentPreviewSession(b,None,MODELS,effect_anchors=ANCHORS).measure(now=lambda:0)
+        self.assertEqual(r['local_effect_observation']['status'],'withheld')
+        self.assertEqual(r['local_effect_observation']['orientations'],[])
+
+    def test_ambiguous_local_equipment_never_reads_effect_words(self):
+        b=self.changed_final_map_backend();b.fill(5002)
+        r=EquipmentPreviewSession(b,None,MODELS,effect_anchors=ANCHORS).measure(now=lambda:0)
+        self.assertEqual(r['preview_status'],'withheld');self.assertNotIn('local_effect_observation',r)
+        self.assertFalse(any(n==4 for _,n in b.reads))
 
     def test_unrelated_or_ambiguous_declarations_rejected(self):
         for data in (ANCHORS[:2],ANCHORS[:3]+["not-a-role|x|4567"],ANCHORS[:3]+["ranged_1|Fiction affix C|7654"],
