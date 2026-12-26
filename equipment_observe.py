@@ -115,12 +115,18 @@ def run_equipment_preview(backend,h,raw_models,*,budget=MAX_BYTES,seconds=MAX_SE
         'declared_models':[{'role':r,'code':code.hex().upper()} for r,code in models.items()],
         'omitted_roles':[r for r in ROLES if r not in models],
         'weapon_candidate_counts':[{'role':r,'header_hits_lower':e.hits[r],'cap_hit':r in e.caps} for r in e.rows],
-        'preview_status':'withheld','candidate_fields':[]}
+        'preview_status':'withheld','candidate_fields':[],'global_uniqueness_verified':False}
     if scan['stop'] in ('read-failed','partial-read','region-query-failed'):
         result['reason']='scan-interrupted';return result
     if e.caps:result['reason']='candidate-cap-hit';return result
-    # A unique candidate within an incomplete scan cannot establish uniqueness.
-    if not scan['coverage_complete']:result['reason']='scan-incomplete';return result
+    # A scan finishing after some mapped regions changed can still support a
+    # local candidate, but cannot establish global uniqueness. Other incomplete
+    # stops (budget, read errors) remain withheld. Do not retry unknown regions.
+    partial=not scan['coverage_complete']
+    if partial and (scan['stop']!='region-map-changed' or scan['read_bytes']*100<scan['eligible_bytes']*95 or not scan['regions_completed']):
+        result['reason']='scan-incomplete';return result
+    result['candidate_search_scope']='partial-region-map-changed' if partial else 'complete-observed-map'
+    result['coverage_caveat']='Only rechecked local cohort evidence; no global uniqueness or inventory completeness established.'
     groups=e.cohorts();result['weapon_candidate_cohorts']=len(groups)
     if len(groups)>MAX_WEAPON_COHORTS:result['reason']='weapon-cohort-cap-hit';return result
     complete=[]
@@ -137,5 +143,5 @@ def run_equipment_preview(backend,h,raw_models,*,budget=MAX_BYTES,seconds=MAX_SE
         first=e.verify(backend,h,r,row);second=e.verify(backend,h,r,row) if first is not None else None
     except (RuntimeError,OSError):first=second=None
     if first is None or second is None or first!=second:result['reason']='candidate-map-or-fields-changed';return result
-    result['preview_status']='candidate-fields-observed';result['candidate_fields']=second
+    result['preview_status']='candidate-fields-observed-partial-scan' if partial else 'candidate-fields-observed';result['candidate_fields']=second
     return result
