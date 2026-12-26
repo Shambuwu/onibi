@@ -2,6 +2,13 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.62 — explicit historical role-label evidence
+
+    Onibi.exe role-mapping-template manual.json --session-dir C:\example\closed-session --preview-language en --capture-language en
+    Onibi.exe role-mapping-audit manual.json --session-dir C:\example\closed-session --preview-language en --capture-language en --role-map role-labels.json
+
+The existing standalone ambiguous waist/legs label schema now has an explicit local file entry point. The viewer validates the complete closed session and most recent candidate report, including both declared roles. Matching declared language tags and an exact executable fingerprint in the manual capture are required; the actual report and capture bytes are hashed independently. Save template output and independently confirm each visible category and target slot. Editing either input, even formatting-only, invalidates a prior declaration. The result is a declared label mapping only, not a match of actual item IDs, equipped ownership, or live inventory. It never writes requests or edits the report, inventory, game or session. Existing native viewer and companion remain separate.
+
 ## v0.1.61 — integrated capture evidence in the companion
 
     Onibi.exe companion-capture capture.json --capture-bundle
