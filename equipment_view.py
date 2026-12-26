@@ -5,10 +5,11 @@ promotion. Unknown/invalid/withheld evidence stays visibly unknown.
 """
 from pathlib import Path
 import hashlib,json,os,re,stat,time
-from diagnostic_session import _directory,_key,_linked,MAX_RUNS,MAX_RESULT_BYTES
+from diagnostic_session import _directory,_key,_linked,MAX_RUNS,MAX_RESULT_BYTES,MAX_REQUEST_BYTES,MAX_SESSION_SECONDS,MAX_MEASURE_SECONDS,MIN_INTERVAL_SECONDS
 from equipment_observe import ROLES,WEAPONS,parse_models,MAX_LEVEL
 
-SUPPORTED_VERSIONS={'0.1.45','0.1.46','0.1.47'}
+SUPPORTED_VERSIONS={'0.1.45','0.1.46','0.1.47','0.1.48'}
+REFRESH_VERSIONS={'0.1.46','0.1.47','0.1.48'}
 ROLE_LABELS={'melee_1':'Melee I','melee_2':'Melee II','ranged_1':'Ranged I','ranged_2':'Ranged II','head':'Head','torso':'Torso','arms':'Arms','waist':'Waist','legs':'Legs','accessory_1':'Accessory I','accessory_2':'Accessory II'}
 
 class ViewError(ValueError):pass
@@ -78,6 +79,26 @@ def _validate_report(data,manifest,n):
 class EquipmentView:
     def __init__(self,path,labels=()):
         self.path=Path(path);self.identity=_key(_directory(self.path));self.labels=parse_labels(labels);self.manifest=None;self.highest=0;self.build=None;self.codes=None;self.report_digests={}
+    def request_refresh(self,now=time.time):
+        """Explicit button action: exactly the existing fixed request protocol.
+        No automatic request writes, arbitrary parameters or paths.
+        """
+        snap=self._read(now)
+        if not snap.get('can_request_refresh'):raise ViewError(snap.get('refresh_message','Refresh is unavailable'))
+        n=snap['sequence']+1
+        if not 2<=n<=MAX_RUNS or _key(_directory(self.path))!=self.identity:raise ViewError('Invalid refresh state')
+        obj=_file(self.path/'session.json')
+        if obj is None or obj[0]!=self.manifest or _file(self.path/'closed.json') is not None:raise ViewError('Session changed or closed')
+        target=self.path/f'request-{n}.json'
+        # Exclusive file creation; no path parameters, replacement or redirection.
+        data=json.dumps({'session':self.manifest['session'],'operation':'refresh','sequence':n},separators=(',',':')).encode('utf-8')
+        if len(data)>MAX_REQUEST_BYTES:raise ViewError('Fixed request exceeded budget')
+        flags=os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_BINARY',0)
+        try:fd=os.open(target,flags,0o600)
+        except FileExistsError:raise ViewError('A refresh is already pending') from None
+        with os.fdopen(fd,'wb') as f:f.write(data);f.flush()
+        if _key(_directory(self.path))!=self.identity:raise ViewError('Folder identity changed')
+        return {'status':'requested','sequence':n}
     def read(self,now=time.time):
         try:return self._read(now)
         except (OSError,ValueError,RuntimeError):return {'status':'unavailable','banner':'REPORT UNAVAILABLE','detail':'No valid current session report; previous fields are hidden.','sequence':None,'rows':[],'closed':True}
@@ -118,10 +139,18 @@ class EquipmentView:
             detail=f'{source} · {coverage} · known declared models only. Ownership, actual slots and effects are unverified.'
             if not historical and now()-mtime>150:banner='OLDER CAPTURE • NOT LIVE'
         if _key(_directory(self.path))!=self.identity:raise ViewError('Folder changed during read')
-        return {'status':status,'banner':banner,'detail':detail,'sequence':len(present),'rows':rows,'closed':historical}
+        n=len(present);can_refresh=False;message='Closed or expired session' if historical else 'No pinned refresh available'
+        if not historical and manifest['version'] in REFRESH_VERSIONS and manifest.get('operation')=='refresh' and manifest.get('session_seconds')==MAX_SESSION_SECONDS and manifest.get('minimum_seconds_between_starts')==MIN_INTERVAL_SECONDS and status!='withheld':
+            if n>=MAX_RUNS:message='Session refresh limit reached'
+            elif now()-started+MAX_MEASURE_SECONDS>=MAX_SESSION_SECONDS:message='Session is about to expire'
+            else:
+                request_path=self.path/f'request-{n+1}.json'
+                try:request_path.lstat();message='Refresh pending (up to 120-second cooldown)'
+                except FileNotFoundError:can_refresh=True;message='Request next read (120-second minimum interval)'
+        return {'status':status,'banner':banner,'detail':detail,'sequence':n,'rows':rows,'closed':historical,'can_request_refresh':can_refresh,'refresh_message':message}
 
 
-def launch_view(model,*,self_test=False):
+def launch_view(model,*,self_test=False,test_request=False):
     import tkinter as tk
     from tkinter import ttk
     try:root=tk.Tk()
@@ -138,6 +167,7 @@ def launch_view(model,*,self_test=False):
     footer=tk.Frame(panel,bg='#171519');footer.pack(fill='x',pady=(12,0));sequence=tk.Label(footer,text='',bg='#171519',fg='#c8c0bb');sequence.pack(side='left')
     pin=tk.BooleanVar(root,False);tk.Checkbutton(footer,text='Keep above',variable=pin,command=lambda:root.attributes('-topmost',pin.get()),bg='#171519',fg='#e1bb79',selectcolor='#302b31',activebackground='#171519').pack(side='right')
     state={};timer=None
+    refresh_note=tk.Label(footer,text='',bg='#171519',fg='#e1bb79',font=('Segoe UI',9));refresh_note.pack(side='bottom',anchor='w')
     def reload():
         nonlocal timer
         if timer is not None:root.after_cancel(timer);timer=None
@@ -145,11 +175,21 @@ def launch_view(model,*,self_test=False):
         for item in tree.get_children():tree.delete(item)
         for row in snap['rows']:
             tree.insert('', 'end',values=(row['role'],row['label'],row['level'] if row['level'] is not None else '—',row['familiarity'] if row['familiarity'] is not None else '—'),tags=('unknown',) if row['level'] is None else ())
+        refresh_button.config(state='normal' if snap.get('can_request_refresh') else 'disabled');refresh_note.config(text=snap.get('refresh_message','Refresh unavailable'))
         if not snap['closed'] and not self_test:timer=root.after(2000,reload)
-    tk.Button(footer,text='Reload report',command=reload,bg='#765640',fg='#fff1df',relief='flat',padx=10).pack(side='right',padx=8)
+    def request():
+        try:model.request_refresh()
+        except (ValueError,RuntimeError,OSError) as exc:
+            refresh_note.config(text='Refresh unavailable or already pending');return
+        reload()
+    refresh_button=tk.Button(footer,text='Read game again',command=request,bg='#765640',fg='#fff1df',relief='flat',padx=8);refresh_button.pack(side='right',padx=5)
+    tk.Button(footer,text='Reload report',command=reload,bg='#342c31',fg='#fff1df',relief='flat',padx=6).pack(side='right',padx=5)
     reload()
     if self_test:
-        root.update_idletasks();count=len(tree.get_children());root.destroy();return {'status':'pass','rows':count,'preview_status':state['status'],'live_verified':False}
+        root.update_idletasks();count=len(tree.get_children())
+        if test_request:refresh_button.invoke();root.update_idletasks()
+        requested=test_request and state.get('refresh_message','').startswith('Refresh pending')
+        root.destroy();return {'status':'pass','rows':count,'preview_status':state['status'],'live_verified':False,'refresh_button_verified':requested}
     root.mainloop();return {'status':'closed','live_verified':False}
 
 def view_self_test(version):
@@ -165,4 +205,9 @@ def view_self_test(version):
         if snap['rows'][0]['label']!='Synthetic Fists' or snap['rows'][0]['level']!=60 or snap['sequence']!=1 or not snap['closed']:raise ViewError('Synthetic report validation mismatch')
         result=launch_view(model,self_test=True)
         if result['rows']!=11 or result['preview_status']!='candidate-fields-observed-partial-scan':raise ViewError('Synthetic window mismatch')
-        return {**result,'fixture':'synthetic-equipment-view'}
+        active=SessionFiles(Path(tmp)/'synthetic-active-view')
+        active.publish('session.json',{'version':version,'session':active.token,'measurement':'equipment-preview-header','operation':'refresh','session_seconds':900,'minimum_seconds_between_starts':120,'offline_user_confirmed':True,'inventory':'unverified','max_runs':MAX_RUNS})
+        active.publish('result-1.json',{'version':version,'session':active.token,'sequence':1,'game':'nioh2.exe','build':{'executable_sha256':'a'*64,'executable_size':1},'status':'equipment-preview-observation','preview_status':'candidate-fields-observed-partial-scan','inventory':'unverified','live_layout_verified':False,'global_uniqueness_verified':False,'scan':{'coverage_complete':False},'declared_models':declared,'omitted_roles':['head'],'candidate_fields':fields})
+        click=launch_view(EquipmentView(active.path),self_test=True,test_request=True)
+        if not click['refresh_button_verified'] or not active.request(2):raise ViewError('Synthetic refresh control mismatch')
+        return {**result,'fixture':'synthetic-equipment-view','refresh_button_verified':True}
