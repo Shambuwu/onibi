@@ -41,7 +41,7 @@ jobs:
           python companion_smoke.py .\dist\Onibi\Onibi.exe
           if ($LASTEXITCODE -ne 0) { throw "Packaged floating companion failed" }
           $equipmentView = & .\dist\Onibi\Onibi.exe equipment-view-self-test | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $equipmentView.status -ne "pass" -or $equipmentView.fixture -ne "synthetic-equipment-view" -or $equipmentView.rows -ne 11 -or $equipmentView.live_verified -ne $false) { throw "Packaged equipment view failed" }
+          if ($LASTEXITCODE -ne 0 -or $equipmentView.status -ne "pass" -or $equipmentView.fixture -ne "synthetic-equipment-view" -or $equipmentView.rows -ne 11 -or $equipmentView.refresh_button_verified -ne $true -or $equipmentView.live_verified -ne $false) { throw "Packaged equipment view failed" }
           $full = & .\dist\Onibi\Onibi.exe full-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $full.status -ne "pass" -or $full.fixture -ne "synthetic-full-child" -or $full.scan.coverage_complete -ne $true -or $full.shared_six_value_profile_count -lt 1 -or $full.live_layout_verified -ne $false) { throw "Packaged full self-test failed" }
           $record = & .\dist\Onibi\Onibi.exe record-self-test | ConvertFrom-Json
@@ -210,7 +210,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.47-win64
+          name: Onibi-0.1.48-win64
           path: dist/Onibi/
           if-no-files-found: error
       - name: Compile Setup.exe
@@ -230,7 +230,7 @@ jobs:
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'OnibiSmoke'
-          $setup = (Resolve-Path .\release\Onibi-0.1.47-Setup.exe).Path
+          $setup = (Resolve-Path .\release\Onibi-0.1.48-Setup.exe).Path
           $install = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"")
           if ($install.ExitCode -ne 0) { throw 'Installer smoke test failed' }
           if (!(Test-Path (Join-Path $target 'dashboard.html'))) { throw 'Companion dashboard missing' }
@@ -240,7 +240,7 @@ jobs:
           python companion_smoke.py (Join-Path $target 'Onibi.exe')
           if ($LASTEXITCODE -ne 0) { throw "Installed floating companion failed" }
           $equipmentView = & (Join-Path $target 'Onibi.exe') equipment-view-self-test | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $equipmentView.status -ne "pass" -or $equipmentView.fixture -ne "synthetic-equipment-view" -or $equipmentView.rows -ne 11 -or $equipmentView.live_verified -ne $false) { throw "Installed equipment view failed" }
+          if ($LASTEXITCODE -ne 0 -or $equipmentView.status -ne "pass" -or $equipmentView.fixture -ne "synthetic-equipment-view" -or $equipmentView.rows -ne 11 -or $equipmentView.refresh_button_verified -ne $true -or $equipmentView.live_verified -ne $false) { throw "Installed equipment view failed" }
           if ($LASTEXITCODE -ne 0) { throw 'Installed floating companion failed' }
           $full = & (Join-Path $target 'Onibi.exe') full-self-test | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $full.status -ne 'pass' -or $full.fixture -ne 'synthetic-full-child' -or $full.scan.coverage_complete -ne $true -or $full.shared_six_value_profile_count -lt 1 -or $full.live_layout_verified -ne $false) { throw 'Installed full self-test failed' }
@@ -406,8 +406,8 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Onibi-0.1.47-Setup
-          path: release/Onibi-0.1.47-Setup.exe
+          name: Onibi-0.1.48-Setup
+          path: release/Onibi-0.1.48-Setup.exe
           if-no-files-found: error
   mascot-browser:
     runs-on: ubuntu-24.04
