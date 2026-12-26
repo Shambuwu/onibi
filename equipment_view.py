@@ -13,6 +13,9 @@ from full_reference_observe import MAX_BYTES
 
 SUPPORTED_VERSIONS={'0.1.45','0.1.46','0.1.47','0.1.48','0.1.49','0.1.50','0.1.51','0.1.52','0.1.53','0.1.54','0.1.55','0.1.56','0.1.57','0.1.58'}
 REFRESH_VERSIONS={'0.1.46','0.1.47','0.1.48','0.1.49','0.1.50','0.1.51','0.1.52','0.1.53','0.1.54','0.1.55','0.1.56','0.1.57','0.1.58'}
+# NTFS file-time and Python wall-clock sampling can differ briefly.
+# Sequence, digest, manifest and explicit refresh limits remain mandatory.
+CLOCK_SKEW_SECONDS=1.0
 ROLE_LABELS={'melee_1':'Melee I','melee_2':'Melee II','ranged_1':'Ranged I','ranged_2':'Ranged II','head':'Head','torso':'Torso','arms':'Arms','waist':'Waist','legs':'Legs','accessory_1':'Accessory I','accessory_2':'Accessory II'}
 
 class ViewError(ValueError):pass
@@ -374,7 +377,7 @@ class EquipmentView:
             if obj is not None:
                 if n!=len(present)+1:raise ViewError('Result sequence gap')
                 d,mtime=obj
-                if mtime < (present[-1][1] if present else started):
+                if mtime + CLOCK_SKEW_SECONDS < (present[-1][1] if present else started):
                     raise ViewError('Invalid measurement time')
                 previous = present[-1][0] if present else None
                 codes,values,build,original_codes,plan,effect_detail=_validate_report(d,manifest,n,previous)
@@ -401,7 +404,7 @@ class EquipmentView:
         d,mtime,codes,values=present[-1];status=d['preview_status'];rows=[]
         for role in ROLES:
             code=codes.get(role);v=values.get(role);rows.append({'role':ROLE_LABELS[role],'code':code,'label':self.labels.get(code,code) if code else 'Unknown model','level':v[0] if v else None,'familiarity':v[1] if v else None})
-        stale = not 0 <= current - mtime <= 150
+        stale = not -CLOCK_SKEW_SECONDS <= current - mtime <= 150
         if status=='withheld':banner='PREVIEW WITHHELD';detail='No current fields were accepted; previous candidate values are hidden.'
         else:
             coverage = _coverage_text(d.get('scan') or d['discovery_scan'])
