@@ -181,7 +181,8 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                             if title.cget("text")!="Hypothetical swap" or "Example candidate weapon" not in detail.cget("text"):
                                 raise CompanionError("Swap preview not displayed")
                             next_button.invoke()
-                            if "Lose one known named-set piece" not in detail.cget("text") or model.card.pose is not Pose.ALERT:
+                            expected_risk="Estimated tier loss" if model.gear_path is not None else "Lose one known named-set piece"
+                            if expected_risk not in detail.cget("text") or model.card.pose is not Pose.ALERT:
                                 raise CompanionError("Swap risk not displayed")
                             if not any("at least 2.5 over" in c.detail for c in model.cards):
                                 raise CompanionError("Build priority missing")
@@ -222,6 +223,17 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                                     next_button.invoke()
                                 if title.cget("text")!=text_label or expected not in detail.cget("text"):
                                     raise CompanionError("Skill route card missing")
+                        if model.gear_path is not None:
+                            for text_label,expected in (("Swap tier · example-set (1)","estimated-loss"),
+                                                        ("Swap · Agility estimate","B → C; estimated-worse"),
+                                                        ("Swap weight · 70%","Headroom: 2 → -1"),
+                                                        ("Set tier · example-set (1)","estimated-active")):
+                                for _ in range(len(model.cards)):
+                                    if title.cget("text")==text_label:
+                                        break
+                                    next_button.invoke()
+                                if title.cget("text")!=text_label or expected not in detail.cget("text"):
+                                    raise CompanionError("Gear context card missing")
                         if test_reload is None or reload_button is None:
                             raise CompanionError("Capture test fixture unavailable")
                         if model.skill_path is not None:
@@ -233,6 +245,15 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                             reload_button.invoke()
                             if not any(c.title=="Skills · goal-move" for c in model.cards):
                                 raise CompanionError("Restored skill plan did not restore advice")
+                        if model.gear_path is not None:
+                            test_reload("gear")
+                            reload_button.invoke()
+                            if title.cget("text")!="Capture withheld" or len(model.cards)!=1:
+                                raise CompanionError("Invalid gear context did not clear advice")
+                            test_reload("restore")
+                            reload_button.invoke()
+                            if not any(c.title=="Swap · Agility estimate" for c in model.cards):
+                                raise CompanionError("Restored gear context did not restore advice")
                         test_reload(False)
                         reload_button.invoke()
                         if title.cget("text")!="Capture withheld" or model.card.pose is not Pose.ALERT or len(model.cards)!=1:
@@ -287,6 +308,7 @@ def self_test_capture(*,bundle=False):
     from build_brief import brief_fixture
     from gear_compare import compare_fixture
     from item_display_stats import template as display_template
+    from gear_context import template as gear_template
     from forge_recipe import example_forge
     from skill_plan import example_plan
     with TemporaryDirectory() as folder:
@@ -297,6 +319,7 @@ def self_test_capture(*,bundle=False):
         display_path=Path(folder)/"display.json"
         forge_path=Path(folder)/"forge.json"
         skill_path=Path(folder)/"skills.json"
+        gear_path=Path(folder)/"gear-context.json"
         _,skills=example_plan()
         _,_,budget,progress=brief_fixture()
         snap,profile,slot,candidate=compare_fixture()
@@ -320,6 +343,10 @@ def self_test_capture(*,bundle=False):
                 display["items"][item.instance_id]["display_context"]=Observation.observed(context).to_dict()
                 display["items"][item.instance_id]["numbers"]={"base_attack":Observation.observed(value).to_dict()}
             display_path.write_text(json.dumps(display),encoding="utf-8")
+            gear=gear_template(captured,(slot,candidate))
+            gear.update(set_tiers=["named-set|example-set|1"],set_reducers=[i.instance_id+"|false" for i in captured.items],
+                        weight_before="68000|68000|100000|100000|false",weight_after="71000|71000|100000|100000|false")
+            gear_path.write_text(json.dumps(gear),encoding="utf-8")
             _,quote=example_forge()
             a=replace(quote,stamp=new,count=2,variant_id="a")
             b=replace(a,variant_id="b",costs=Observation.observed((
@@ -332,7 +359,8 @@ def self_test_capture(*,bundle=False):
         write_revision(1)
         def mutate(valid):
             if valid=="skill": skill_path.write_text("null",encoding="utf-8")
+            elif valid=="gear": gear_path.write_text("null",encoding="utf-8")
             elif valid=="restore": write_revision(1)
             elif valid: write_revision(2)
             else: forge_path.write_text("null",encoding="utf-8")
-        return launch_companion(self_test=True,model=CaptureModel(path,profile_path,loadout_path,progress_path,comparison=(slot,candidate),bundle=bundle,display_path=display_path,forge_path=forge_path,skill_path=skill_path),test_reload=mutate)
+        return launch_companion(self_test=True,model=CaptureModel(path,profile_path,loadout_path,progress_path,comparison=(slot,candidate),bundle=bundle,display_path=display_path,forge_path=forge_path,skill_path=skill_path,gear_path=gear_path),test_reload=mutate)
