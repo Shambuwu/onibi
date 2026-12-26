@@ -2,6 +2,7 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -66,6 +67,43 @@ class DisplayEvidenceTests(unittest.TestCase):
         d = self.recorded(); d["items"][self.a.instance_id]["display_context"] = observed("comparison-current")
         with self.assertRaises(InventoryError): audit(self.snap, d)
 
+    def test_unbound_comparison_preserves_only_attributable_display_values(self):
+        d = self.recorded()
+        self.assertEqual(d["item_display_schema_version"], 2)
+        self.assertIn("comparison-unbound", d["display_contexts"])
+        d["items"][self.a.instance_id]["display_context"] = observed("comparison-unbound")
+        r = audit(self.snap, d)
+        row = r["items"][0]
+        self.assertEqual(row["display_context"], observed("comparison-unbound"))
+        self.assertEqual(row["numbers"]["attack"], observed(123))
+        self.assertEqual(row["scaling"]["heart"], observed("B+"))
+        self.assertIsNone(r["recommendation"])
+        self.assertFalse(r["live_verified"])
+        self.assertEqual(r["items"][1]["numbers"], {})
+
+    def test_legacy_schema_preserves_original_exact_metadata_and_role_set(self):
+        d = self.recorded()
+        d["item_display_schema_version"] = 1
+        d["display_contexts"].remove("comparison-unbound")
+        row = d["items"][self.a.instance_id]
+        self.assertEqual(audit(self.snap, d)["items"][0]["numbers"]["attack"], observed(123))
+        row["display_context"] = observed("comparison-unbound")
+        with self.assertRaises(InventoryError):
+            audit(self.snap, d)
+        row["display_context"] = observed("inventory")
+        d["display_contexts"].append("comparison-unbound")
+        with self.assertRaises(InventoryError):
+            audit(self.snap, d)
+
+    def test_schema_metadata_validation_cannot_mix_versions(self):
+        for version in (True, 0, 3, "2", None):
+            d = self.recorded(); d["item_display_schema_version"] = version
+            with self.assertRaises(InventoryError):
+                audit(self.snap, d)
+        d = self.recorded(); d["display_contexts"].remove("comparison-unbound")
+        with self.assertRaises(InventoryError):
+            audit(self.snap, d)
+
     def test_unknown_row_and_field_rejected(self):
         d = self.recorded(); d["items"]["unowned-id"] = d["items"][self.a.instance_id]
         with self.assertRaises(InventoryError): audit(self.snap,d)
@@ -120,5 +158,32 @@ class DisplayEvidenceTests(unittest.TestCase):
             self.assertNotEqual(run("item-display-template").returncode,0)
             d=self.recorded();d["inventory_sha256"]="f"*64;b.write_text(json.dumps(d),encoding="utf-8")
             res=run("item-display-audit",str(a),"--item-display",str(b));self.assertEqual(res.returncode,2,res.stderr);self.assertEqual(json.loads(res.stdout)["status"],"invalid-manual-input")
+
+    def test_actual_cli_unbound_and_legacy(self):
+        with TemporaryDirectory() as t:
+            a = Path(t)/"manual.json"; b = Path(t)/"display.json"
+            a.write_text(json.dumps(self.snap.to_dict()),encoding="utf-8")
+            cmd=[os.environ["ONIBI_PACKAGED_EXE"]] if os.environ.get("ONIBI_PACKAGED_EXE") else [sys.executable,"onibi.py"]
+            run=lambda *args: subprocess.run(cmd+list(args),capture_output=True,text=True)
+            generated=run("item-display-template",str(a))
+            self.assertEqual(generated.returncode,0,generated.stderr)
+            self.assertEqual(json.loads(generated.stdout),template(self.snap))
+            d=self.recorded(); row=d["items"][self.a.instance_id]
+            row["display_context"]=observed("comparison-unbound")
+            def check(doc):
+                b.write_text(json.dumps(doc),encoding="utf-8")
+                return run("item-display-audit",str(a),"--item-display",str(b))
+            res=check(d)
+            self.assertEqual(res.returncode,0,res.stderr)
+            result=json.loads(res.stdout)
+            self.assertEqual(result["read_bytes"],0)
+            self.assertFalse(result["live_verified"])
+            self.assertEqual(result["items"][0]["display_context"],observed("comparison-unbound"))
+            self.assertEqual(result["items"][0]["numbers"]["attack"],observed(123))
+            d["item_display_schema_version"]=1
+            d["display_contexts"].remove("comparison-unbound")
+            self.assertEqual(check(d).returncode,2)
+            row["display_context"]=observed("comparison-candidate")
+            self.assertEqual(check(d).returncode,0)
 
 if __name__ == "__main__": unittest.main()
