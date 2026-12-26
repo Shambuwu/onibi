@@ -10,30 +10,32 @@ from inventory import (Attribute, InventoryError, MAX_ITEMS, Observation,
                        ObservationState, Snapshot, Source)
 from manual_inventory import _object, _observation
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 # Display labels only; not a claim that every field applies to every item.
 NUMERIC_FIELDS = (
     "attack", "base_attack", "break", "block", "defense", "base_defense",
     "toughness", "familiarity_max",
 )
 SCALING_FIELDS = tuple(attribute.value for attribute in Attribute)
-CONTEXTS = ("equipped", "inventory", "comparison-candidate")
+LEGACY_CONTEXTS = ("equipped", "inventory", "comparison-candidate")
+UNBOUND_CONTEXT = "comparison-unbound"
+CONTEXTS = (*LEGACY_CONTEXTS, UNBOUND_CONTEXT)
 MAX_DISPLAY_NUMBER = 2 ** 31 - 1  # Defensive parser limit, not a game cap.
 
 
-def _context(snapshot):
+def _context(snapshot, schema_version=SCHEMA_VERSION):
     if (not isinstance(snapshot, Snapshot) or snapshot.before.source != Source.MANUAL
             or snapshot.before != snapshot.after):
         raise InventoryError("Explicit immutable manual inventory required")
     stamp = snapshot.before
     raw = json.dumps(snapshot.to_dict(), sort_keys=True, ensure_ascii=True,
                      separators=(",", ":"), allow_nan=False).encode("ascii")
-    return {"item_display_schema_version": SCHEMA_VERSION, "source": "manual",
+    return {"item_display_schema_version": schema_version, "source": "manual",
             "session": stamp.session, "character": stamp.character,
             "revision": stamp.revision, "build_sha256": stamp.build_sha256,
             "inventory_sha256": hashlib.sha256(raw).hexdigest(),
             "numeric_fields": list(NUMERIC_FIELDS), "scaling_attributes": list(SCALING_FIELDS),
-            "display_contexts": list(CONTEXTS)}
+            "display_contexts": list(LEGACY_CONTEXTS if schema_version == 1 else CONTEXTS)}
 
 
 def template(snapshot):
@@ -58,8 +60,8 @@ def _grade(value):
     return value
 
 
-def _display_context(value):
-    if type(value) is not str or value not in CONTEXTS:
+def _display_context(value, contexts):
+    if type(value) is not str or value not in contexts:
         raise InventoryError("Invalid explicit item display context")
     return value
 
@@ -78,7 +80,12 @@ def _classification(observation):
 
 def audit(snapshot, document):
     """Record field evidence only, not a score, damage estimate or item match."""
-    expected = _context(snapshot)
+    # Old sidecars keep their exact v1 declaration and accepted roles. Never
+    # allow a v1 document to smuggle in a new role or modified metadata.
+    version = document.get("item_display_schema_version") if type(document) is dict else None
+    if type(version) is not int or version not in (1, SCHEMA_VERSION):
+        raise InventoryError("Unsupported item display schema version")
+    expected = _context(snapshot, version)
     d = _object(document, (*expected, "items"))
     for key, value in expected.items():
         if type(d[key]) is not type(value) or d[key] != value:
@@ -95,7 +102,8 @@ def audit(snapshot, document):
         row = _object(items.get(key, {"display_context": Observation.missing().to_dict(),
                                       "numbers": {}, "scaling": {}}),
                       ("display_context", "numbers", "scaling"))
-        context = _observation(row["display_context"], _display_context)
+        context = _observation(row["display_context"],
+                               lambda value: _display_context(value, expected["display_contexts"]))
         nums = _fields(row["numbers"], NUMERIC_FIELDS, _number)
         scaling = _fields(row["scaling"], SCALING_FIELDS, _grade)
         if not context.known and any(o.known for o in (*nums.values(), *scaling.values())):
@@ -120,7 +128,8 @@ def audit(snapshot, document):
             "inventory_modified": False, "live_verified": False, "recommendation": None,
             "scope": "Declared display fields for exact manual inventory instances. Null is an explicit "
                      "not-displayed declaration, not zero. Missing is not inapplicable. No actual item "
-                     "ownership, context/profile verification, scaling formula, damage or gear rating."}
+                     "ownership, context/profile verification, scaling formula, damage or gear rating. "
+                     "Comparison-unbound records observed comparison presentation only; no role or target is inferred."}
 
 # These are arithmetic differences between declared display numbers only.
 # Attack/defense can depend on the character or the comparison target, so
@@ -232,6 +241,6 @@ def compare_linked_displays(before_audit, after_audit, confirmed_links):
     return {"status": "declared-linked-display-evidence", "rows": rows,
             "profile_verified": False, "comparison_target_verified": False,
             "live_verified": False, "recommendation": None,
-            "scope": "Explicit linked display declarations only. No comparison-candidate delta "
+            "scope": "Explicit linked display declarations only. No comparison-context delta "
                      "across revisions, no total Attack/Defense subtraction, no grade ordering, "
                      "ownership, damage, upgrade or rating inference."}
