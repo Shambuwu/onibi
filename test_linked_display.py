@@ -67,7 +67,9 @@ class LinkedDisplayTests(unittest.TestCase):
         self.assertEqual(self.run_pair()["display_evidence"]["rows"],[])
 
     def test_context_switch_and_comparison_candidate_no_delta(self):
-        for left,right in (("equipped","inventory"),("comparison-candidate","comparison-candidate")):
+        for left,right in (("equipped","inventory"),("comparison-candidate","comparison-candidate"),
+                           ("comparison-unbound","comparison-unbound"),("comparison-unbound","equipped"),
+                           ("inventory","comparison-unbound")):
             self.da["items"][self.old]["display_context"]=O(left).to_dict()
             self.db["items"][self.new]["display_context"]=O(right).to_dict()
             row=self.run_pair()["display_evidence"]["rows"][0]
