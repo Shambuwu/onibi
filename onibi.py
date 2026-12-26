@@ -34,7 +34,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.70"
+VERSION = "0.1.71"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -736,7 +736,7 @@ def main(argv=None) -> int:
     p.add_argument("--soul", help="Explicit local Soul Match JSON file (soul-check only)")
     p.add_argument("--base", help="Owned base ID (soul-template only)")
     p.add_argument("--material", help="Owned material ID (soul-template only)")
-    p.add_argument("--skills", help="Explicit local skill JSON file (skill-check only)")
+    p.add_argument("--skills", help="Explicit local skill JSON file (skill-check or companion-capture)")
     p.add_argument("--progress", help="Explicit local progression JSON file (progress-check, build-brief-check or companion-capture)")
     p.add_argument("--temper", help="Explicit local Tempering JSON file (temper-check only)")
     p.add_argument("--target", help="Owned item instance ID (temper-template only)")
@@ -1081,8 +1081,8 @@ def main(argv=None) -> int:
             p.error("soul-template requires --base and --material")
     elif args.base is not None or args.material is not None:
         p.error("--base and --material require soul-template")
-    if (args.command == "skill-check") != (args.skills is not None):
-        p.error("--skills is required for skill-check only")
+    if (args.command == "skill-check" and args.skills is None) or (args.skills is not None and args.command not in ("skill-check","companion-capture")):
+        p.error("--skills is required for skill-check, optional for companion-capture")
     if (args.command == "progress-check" and args.progress is None) or (args.progress is not None and args.command not in ("progress-check","build-brief-check","companion-capture")):
         p.error("--progress requires progress-check, build-brief-check or companion-capture; required for progress-check")
     target_args = (args.set_kind, args.set_id, args.pieces)
@@ -1101,7 +1101,7 @@ def main(argv=None) -> int:
                 result=self_test_capture(bundle=args.capture_bundle)
             elif args.command=="companion-capture":
                 model=CaptureModel(Path(args.input_file),Path(args.profile) if args.profile else None,
-                                   Path(args.loadout) if args.loadout else None,Path(args.progress) if args.progress else None,comparison,bundle=args.capture_bundle,display_path=Path(args.item_display) if args.item_display is not None else None,forge_path=Path(args.forge_options) if args.forge_options is not None else None)
+                                   Path(args.loadout) if args.loadout else None,Path(args.progress) if args.progress else None,comparison,bundle=args.capture_bundle,display_path=Path(args.item_display) if args.item_display is not None else None,forge_path=Path(args.forge_options) if args.forge_options is not None else None,skill_path=Path(args.skills) if args.skills is not None else None)
                 result=launch_companion(model=model)
             else:
                 result = launch_companion(self_test=args.command == "companion-self-test")
