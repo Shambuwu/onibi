@@ -95,3 +95,24 @@ not override missing base gear/stack evidence. The report never claims actual
 complete inventory, game identity, effect activation, attunement eligibility,
 scroll legality or live capture. No data are read from the game or written to
 it; the existing gear and Soul Core planners remain unchanged.
+
+## Companion display
+
+Use the same validated documents in the existing local-capture companion:
+
+```text
+Onibi.exe companion-capture capture.json --capture-bundle --auxiliary-evidence auxiliary.json
+```
+
+Navigate with Next card to see the three independent scope summaries, unknown
+core location count (if any), gaps in declared metadata, and the declared
+equipped-scroll reference. Unavailable scopes display "Not observed", rather
+than an inferred zero inventory. Missing auxiliary fields do not turn into
+eligibility or prevent unrelated, otherwise valid gear advice. This remains
+local evidence, not a live reader or an in-game UI element.
+
+The sidecar is optional and is only accepted alongside an explicit capture
+bundle. Reload file reads both documents again; a malformed, stale,
+mismatched or changed same-revision auxiliary file clears previous capture
+cards. Restore the original valid documents or supply an exact newer revision
+of both; no old/new merge or automatic refresh is attempted.

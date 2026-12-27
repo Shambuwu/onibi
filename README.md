@@ -2,6 +2,12 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.84 — Show auxiliary inventory evidence in the companion
+
+    Onibi.exe companion-capture capture.json --capture-bundle --auxiliary-evidence auxiliary.json
+
+The existing local-capture companion now shows separate carried/storehouse Soul Core and Picture Scroll list cards, unknown core locations, gaps in declared metadata and the equipped-scroll reference. An unavailable list is shown as unobserved, never zero inventory. The optional sidecar must match the exact capture bundle and revision; invalid, stale or edited same-revision evidence clears the whole capture display on explicit reload, not just the auxiliary cards. Missing auxiliary fields do not change unrelated valid gear advice. This is a local declared-data display, not live game reading or a native in-game UI feature. See the [auxiliary inventory contract](docs/auxiliary-inventory.md).
+
 ## v0.1.83 — Separate Soul Core and Picture Scroll evidence
 
     Onibi.exe inventory-aux-template capture.json

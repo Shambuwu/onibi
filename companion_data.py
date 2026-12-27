@@ -451,7 +451,53 @@ def capture_cards(snapshot,profile=None,budget=None,progress=None,comparison=Non
         cards.append(Card(clean(slot.value.replace("-"," ").title(),40),summary,pose))
     return tuple(cards)
 
-def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=None, comparison=None, *, display_document=_NO_DISPLAY, forge_document=_NO_FORGE,skill_plan=None,gear_document=_NO_GEAR,effect_document=_NO_EFFECT):
+def auxiliary_inventory_cards(report):
+    """Render only validated auxiliary audit evidence, never actual ownership."""
+    cards = []
+    for key, title in (("carried-cores", "Soul Cores · carried"),
+                       ("storehouse-cores", "Soul Cores · storehouse"),
+                       ("scroll-list", "Picture Scrolls · list")):
+        row = report["scopes"][key]
+        status = row["status"]
+        if status == "unavailable":
+            detail = "Not observed. No inventory quantity inferred."
+        else:
+            description = {"declared-record-count-matches": "declared count matches",
+                           "conflicting-evidence": "conflicting evidence",
+                           "partial": "partial scope",
+                           "independent-count-missing": "independent count unknown",
+                           "unlocated-records": "unlocated records"}[status]
+            detail = f"{row['observed_records']} declared rows; {description}. Not live."
+        cards.append(Card(title, detail, Pose.THINKING if row["record_count_consistent"] else Pose.ALERT))
+    if report["unlocated_core_records"]:
+        cards.append(Card("Soul Core location",
+                          f"{report['unlocated_core_records']} declared cores have unknown location. Not counted as carried or stored.",
+                          Pose.ALERT))
+    for label, key, fields in (
+        ("Soul Core metadata", "core_field_states", ("rank", "purified", "attunement_cost_milli", "effects")),
+        ("Scroll metadata", "scroll_field_states", ("level", "cleared", "effects"))):
+        states = report[key]
+        gaps = [f"{field.replace('_', ' ')}: {states[field]['missing'] + states[field]['inconsistent']} unknown"
+                for field in fields if states[field]["missing"] or states[field]["inconsistent"]]
+        if gaps:
+            cards.append(Card(label, clean("; ".join(gaps)+". No effects or eligibility inferred.",160), Pose.ALERT))
+    equipped = report["equipped_scroll"]
+    status = report["equipped_scroll_clear_status"]
+    if status == "none-declared":
+        detail = "No equipped scroll declared. Not live."
+    elif status == "conflicting-uncleared":
+        detail = "Conflict: equipped scroll declared uncleared. No equipped state verified."
+    elif status == "not-observed":
+        detail = "Equipped scroll unknown."
+    else:
+        row = next(r for r in report["picture_scrolls"] if r["instance_id"] == equipped["value"])
+        name = clean(row["name"]["value"],48) if row["name"]["state"] == "observed" else "Name unknown"
+        detail = name + ("; declared cleared." if status == "declared-cleared" else "; clearance unknown.") + " Not live."
+    cards.append(Card("Equipped scroll evidence", detail,
+                      Pose.THINKING if status in ("none-declared","declared-cleared") else Pose.ALERT))
+    return cards
+
+def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=None, comparison=None, *, display_document=_NO_DISPLAY, forge_document=_NO_FORGE,skill_plan=None,gear_document=_NO_GEAR,effect_document=_NO_EFFECT,auxiliary_report=None):
     """Show declared evidence first; contradictory or partial stock cannot enable advice."""
     for auxiliary in (profile, budget, progress):
         if auxiliary is not None and (auxiliary.stamp != snapshot.before or auxiliary.stamp != snapshot.after):
@@ -489,6 +535,8 @@ def capture_bundle_cards(snapshot, report, profile=None, budget=None, progress=N
                             f"{report['unstructured_effect_rows']} unstructured; "
                             f"{len(report['effects_unknown_for_items'])} items with unknown effects. No effect activation verified.",160),
                       Pose.THINKING))
+    if auxiliary_report is not None:
+        cards.extend(auxiliary_inventory_cards(auxiliary_report))
     if consistent:
         cards.extend(capture_cards(snapshot,profile,budget,progress,comparison,display_document=display_document,forge_document=forge_document,skill_plan=skill_plan,gear_document=gear_document,effect_document=effect_document))
     elif display is not None:
@@ -504,7 +552,7 @@ class CaptureModel:
     """
     banner="ONIBI  /  LOCAL CAPTURE - NOT LIVE"
     next_label="Next card"
-    def __init__(self,path:Path,profile_path:Path|None=None,loadout_path:Path|None=None,progress_path:Path|None=None,comparison=None,*,bundle=False,display_path:Path|None=None,forge_path:Path|None=None,skill_path:Path|None=None,gear_path:Path|None=None,effect_path:Path|None=None):
+    def __init__(self,path:Path,profile_path:Path|None=None,loadout_path:Path|None=None,progress_path:Path|None=None,comparison=None,*,bundle=False,display_path:Path|None=None,forge_path:Path|None=None,skill_path:Path|None=None,gear_path:Path|None=None,effect_path:Path|None=None,auxiliary_path:Path|None=None):
         self.path=path
         self.profile_path=profile_path
         self.loadout_path=loadout_path
@@ -516,6 +564,7 @@ class CaptureModel:
         self.skill_path=skill_path
         self.gear_path=gear_path
         self.effect_path=effect_path
+        self.auxiliary_path=auxiliary_path
         self._accepted=None
         self.cards=()
         self.index=0
@@ -534,6 +583,8 @@ class CaptureModel:
         try:
             report=None
             document=None
+            if self.auxiliary_path is not None and not self.bundle:
+                raise InventoryError("Auxiliary inventory requires a capture bundle")
             if self.bundle:
                 if self.effect_path is not None:
                     raise InventoryError("Capture bundle already contains effect observations")
@@ -547,6 +598,10 @@ class CaptureModel:
             progress=read_progress_file(self.progress_path) if self.progress_path is not None else None
             display_document=read_json_document(self.display_path) if self.display_path is not None else _NO_DISPLAY
             options={"display_document":display_document} if self.display_path is not None else {}
+            auxiliary_document=read_json_document(self.auxiliary_path) if self.auxiliary_path is not None else None
+            if self.auxiliary_path is not None:
+                from auxiliary_inventory import audit as audit_auxiliary
+                options["auxiliary_report"]=audit_auxiliary(document,auxiliary_document)
             forge_document=read_json_document(self.forge_path) if self.forge_path is not None else _NO_FORGE
             if self.forge_path is not None:
                 options["forge_document"]=forge_document
@@ -563,7 +618,7 @@ class CaptureModel:
             elif document is not None and self.comparison is not None:
                 options["effect_document"]=document["effects"]
             digest=hashlib.sha256(json.dumps([obj.to_dict() if obj is not None else None
-                                             for obj in (snapshot,profile,budget,progress,skill_plan)]+[_capture_fingerprint(document) if document is not None else None, display_document if self.display_path is not None else None, forge_document if self.forge_path is not None else None, gear_document if self.gear_path is not None else None,effect_document if self.effect_path is not None else None],sort_keys=True).encode("ascii")).digest()
+                                             for obj in (snapshot,profile,budget,progress,skill_plan)]+[_capture_fingerprint(document) if document is not None else None, display_document if self.display_path is not None else None, forge_document if self.forge_path is not None else None, gear_document if self.gear_path is not None else None,effect_document if self.effect_path is not None else None,auxiliary_document],sort_keys=True).encode("ascii")).digest()
             if self._accepted is not None:
                 old,digest_old=self._accepted
                 if snapshot.before.identity!=old.identity:

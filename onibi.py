@@ -35,7 +35,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.83"
+VERSION = "0.1.84"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -690,7 +690,7 @@ def main(argv=None) -> int:
     p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "inventory-diff", "inventory-diff-demo", "inventory-stock-template", "inventory-stock-audit", "inventory-stock-demo", "sdk-bag-audit", "sdk-bag-demo", "sdk-bag-diff", "sdk-bag-reference-audit", "inventory-aux-template", "inventory-aux-audit", "inventory-capture-template", "inventory-capture-audit", "item-display-template", "item-display-audit", "inventory-capture-links-template", "inventory-capture-diff", "role-mapping-template", "role-mapping-audit", "catalogue-inspect", "catalogue-audit", "catalogue-code-template", "catalogue-demo", "effect-catalogue-inspect", "effect-catalogue-audit", "effect-code-template", "gear-demo", "gear-context-template", "gear-check", "gear-compare-demo", "gear-compare", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "core-fusion-demo", "core-fusion-check", "build-brief-demo", "build-brief-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "forge-options-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "full-reference-observe", "locale-key-observe", "scaled-record-self-test", "_scaled_record_fixture", "diagnostic-session", "equipment-view", "equipment-view-self-test", "familiarity-session", "familiarity-self-test", "_familiarity_fixture", "diagnostic-session-self-test", "reference-self-test", "full-reference-self-test", "locale-key-self-test", "_locale_fixture", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
     p.add_argument("--stock-evidence",help="Explicit local same-revision stock evidence JSON")
-    p.add_argument("--auxiliary-evidence", help="Explicit auxiliary inventory sidecar for inventory-aux-audit only")
+    p.add_argument("--auxiliary-evidence", help="Explicit auxiliary inventory sidecar for inventory-aux-audit or companion-capture --capture-bundle")
     p.add_argument("--sdk-reference",help="Explicit same-revision local bag reference JSON (sdk-bag-reference-audit only)")
     p.add_argument("--after-inventory",help="Newer explicit local inventory or capture JSON for comparison")
     p.add_argument("--capture-bundle", action="store_true", help="Explicit integrated manual capture bundle for companion-capture")
@@ -769,8 +769,10 @@ def main(argv=None) -> int:
         p.error("--role-map required for role-mapping-audit only")
     if args.capture_bundle and args.command not in ("companion-capture","companion-capture-self-test"):
         p.error("--capture-bundle requires companion-capture or its self-test")
-    if (args.command=="inventory-aux-audit") != (args.auxiliary_evidence is not None):
-        p.error("--auxiliary-evidence required for inventory-aux-audit only")
+    if args.command=="inventory-aux-audit" and args.auxiliary_evidence is None:
+        p.error("--auxiliary-evidence required for inventory-aux-audit")
+    if args.auxiliary_evidence is not None and not (args.command=="inventory-aux-audit" or (args.command=="companion-capture" and args.capture_bundle)):
+        p.error("--auxiliary-evidence requires inventory-aux-audit or companion-capture --capture-bundle")
     if (args.command=="sdk-bag-reference-audit") != (args.sdk_reference is not None):
         p.error("--sdk-reference is required for sdk-bag-reference-audit only")
     if (args.command=="inventory-stock-audit") != (args.stock_evidence is not None):
@@ -1135,7 +1137,7 @@ def main(argv=None) -> int:
                 result=self_test_capture(bundle=args.capture_bundle)
             elif args.command=="companion-capture":
                 model=CaptureModel(Path(args.input_file),Path(args.profile) if args.profile else None,
-                                   Path(args.loadout) if args.loadout else None,Path(args.progress) if args.progress else None,comparison,bundle=args.capture_bundle,display_path=Path(args.item_display) if args.item_display is not None else None,forge_path=Path(args.forge_options) if args.forge_options is not None else None,skill_path=Path(args.skills) if args.skills is not None else None,gear_path=Path(args.gear_context) if args.gear_context is not None else None,effect_path=Path(args.effect_observations) if args.effect_observations is not None else None)
+                                   Path(args.loadout) if args.loadout else None,Path(args.progress) if args.progress else None,comparison,bundle=args.capture_bundle,display_path=Path(args.item_display) if args.item_display is not None else None,forge_path=Path(args.forge_options) if args.forge_options is not None else None,skill_path=Path(args.skills) if args.skills is not None else None,gear_path=Path(args.gear_context) if args.gear_context is not None else None,effect_path=Path(args.effect_observations) if args.effect_observations is not None else None,auxiliary_path=Path(args.auxiliary_evidence) if args.auxiliary_evidence is not None else None)
                 result=launch_companion(model=model)
             else:
                 result = launch_companion(self_test=args.command == "companion-self-test")
