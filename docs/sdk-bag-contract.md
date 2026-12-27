@@ -84,6 +84,29 @@ inventory, gear classification, crafting availability or recommendations are
 established by this comparison.
 
 
+## Checking declared reference quantities
+
+`Onibi.exe sdk-bag-reference-audit bag.json --sdk-reference reference.json`
+compares independently supplied reference declarations against a stable local
+SDK bag audit. The reference document must carry exactly `sdk_reference_schema`
+(integer 1), `source` ("declared-local-bag-quantity-reference"), `session`,
+`character`, `revision`, `build_sha256` (all matching the audited capture),
+and `references` (1–64 unique rows with integer `itemId` and `total`).
+Use only separately observed quantities in the same declared local bag scope
+and an explicitly supplied raw ID association; the tool does not discover it.
+Do not derive the reference from the bag report itself.
+
+Each reference is compared against the sum of all matching raw ID rows, with
+absent ID treated as zero only in a stable declared list. Separate quantity API
+check coverage is reported independently, including unrequested/unavailable
+checks. A positive/zero contrast is only reported when the references include
+both a positive and a zero total and every total matches. This is a declared
+contrast, not an attestation of independent observation, live identity,
+ownership, completeness, or a supported mapping from game item names. The
+comparison withholds all row-level results if the build declaration differs,
+either enumeration is unavailable or unstable, or any separate quantity check
+contradicts the list. Malformed or stale inputs are rejected.
+
 ## Offline collector core and integration test
 
 `native_sdk_bag/collector.hpp` is original C++17 code accepting an externally

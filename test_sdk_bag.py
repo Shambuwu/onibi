@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from inventory import InventoryError
-from sdk_bag import audit, compare, demo_document, BAG_SLOTS, MAX_ROW_QUANTITY, PINNED_GAME_SHA256
+from sdk_bag import audit, compare, compare_reference, demo_document, BAG_SLOTS, MAX_ROW_QUANTITY, PINNED_GAME_SHA256
 
 
 class SdkBagTests(unittest.TestCase):
@@ -135,6 +135,107 @@ class SdkBagTests(unittest.TestCase):
                          ["sdk-bag-diff","--after-inventory", str(after)],
                          ["sdk-bag-audit", str(before), "--after-inventory", str(after)]):
                 self.assertEqual(run(args).returncode, 2)
+
+    @staticmethod
+    def reference_pair():
+        d = dict(demo_document(), build_sha256=PINNED_GAME_SHA256)
+        reference = {"sdk_reference_schema": 1, "source": "declared-local-bag-quantity-reference",
+                     **{k: d[k] for k in ("session", "character", "revision", "build_sha256")},
+                     "references": [{"itemId": 10, "total": 8}, {"itemId": 30, "total": 0}]}
+        return d, reference
+
+    def test_reference_positive_and_zero_contrast(self):
+        d, ref = self.reference_pair()
+        r = compare_reference(d, ref)
+        self.assertTrue(r["all_references_match"])
+        self.assertTrue(r["positive_zero_contrast_matches"])
+        self.assertEqual(r["quantity_matches"], 2)
+        self.assertEqual(r["separate_api_matches"], 1)
+        self.assertFalse(r["rows"][1]["present_in_declared_bag"])
+        self.assertEqual(r["rows"][1]["separate_api_check"], "not-requested")
+        for field in ("live_verified", "full_inventory_verified", "raw_id_mapping_verified", "inventory_modified"):
+            self.assertFalse(r[field])
+        d["quantity_checks"].append({"itemId": 30, "result": "Ok", "total": 0})
+        self.assertEqual(compare_reference(d, ref)["separate_api_matches"], 2)
+        ref["references"] = ref["references"][:1]
+        self.assertFalse(compare_reference(d, ref)["positive_zero_contrast_matches"])
+
+    def test_reference_mismatch_not_lost_or_owned_items(self):
+        d, ref = self.reference_pair()
+        ref["references"][0]["total"] = 9
+        r = compare_reference(d, ref)
+        self.assertEqual(r["quantity_matches"], 1)
+        self.assertEqual(r["quantity_mismatches"], 1)
+        self.assertFalse(r["all_references_match"])
+        self.assertFalse(r["positive_zero_contrast_matches"])
+        self.assertEqual(r["rows"][0]["reference_status"], "differs")
+        self.assertEqual(r["rows"][0]["separate_api_check"], "matches-declared-list")
+        self.assertNotIn("inventory", r)
+
+    def test_reference_scope_gates(self):
+        for field,value in (("revision",1),("revision",True),("character","other"),
+                            ("session","other"),("build_sha256","0"*64),
+                            ("source","live"),("sdk_reference_schema",True)):
+            d,ref = self.reference_pair(); ref[field] = value
+            with self.subTest(field=field), self.assertRaises(InventoryError):
+                compare_reference(d,ref)
+
+    def test_reference_row_limits_and_duplicates(self):
+        for refs in ([], [{"itemId": 10, "total": 0}]*2,
+                     [{"itemId": True, "total": 0}], [{"itemId": 65535,"total": 0}],
+                     [{"itemId": 10, "total": -1}], [{"itemId": 10, "total": True}],
+                     [{"itemId": i+1, "total": 0} for i in range(65)],
+                     [{"itemId": 10, "total": 0, "name": "unknown"}]):
+            d, ref = self.reference_pair(); ref["references"]=refs
+            with self.subTest(refs=refs), self.assertRaises(InventoryError):
+                compare_reference(d, ref)
+
+    def test_reference_withheld_on_unstable_conflict_or_other_build(self):
+        for failure in ("prepare", "list", "unstable", "conflict", "build"):
+            d, ref = self.reference_pair()
+            if failure == "prepare":
+                d.update(prepare_result="NotReady",samples=[],quantity_checks=[])
+            elif failure == "list":
+                d["samples"][1]={"result":"Updating","reported_count":0,"slots":[]}
+            elif failure == "unstable":
+                d["samples"][1]["slots"][0]["quantity"] += 1
+            elif failure == "conflict":
+                d["quantity_checks"][0]["total"] += 1
+            else:
+                d["build_sha256"]=ref["build_sha256"]="0"*64
+            with self.subTest(failure=failure):
+                r=compare_reference(d,ref)
+                self.assertEqual(r["status"], "declared-build-not-pinned" if failure=="build" else "reference-comparison-withheld")
+                self.assertEqual(r["rows"], [])
+                self.assertIsNone(r["all_references_match"])
+                self.assertIsNone(r["positive_zero_contrast_matches"])
+
+    def test_reference_empty_declared_bag_is_not_ownership(self):
+        d,ref = self.reference_pair()
+        self.rows(d, [])
+        ref["references"]=[{"itemId": 10, "total": 0}]
+        r=compare_reference(d,ref)
+        self.assertTrue(r["all_references_match"])
+        self.assertFalse(r["positive_zero_contrast_matches"])
+        self.assertFalse(r["full_inventory_verified"])
+
+    def test_actual_cli_reference_audit(self):
+        cmd = [os.environ["ONIBI_PACKAGED_EXE"]] if os.getenv("ONIBI_PACKAGED_EXE") else [sys.executable,"onibi.py"]
+        run = lambda args: subprocess.run(cmd+args, text=True, capture_output=True)
+        with tempfile.TemporaryDirectory() as temp:
+            d,ref = self.reference_pair()
+            capture, reference = Path(temp)/"bag.json",Path(temp)/"reference.json"
+            capture.write_text(json.dumps(d),encoding="utf-8")
+            reference.write_text(json.dumps(ref),encoding="utf-8")
+            result=run(["sdk-bag-reference-audit",str(capture),"--sdk-reference",str(reference)])
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(json.loads(result.stdout)["reference"],compare_reference(d,ref))
+            for args in (["sdk-bag-reference-audit",str(capture)],["sdk-bag-audit",str(capture),"--sdk-reference",str(reference)],
+                         ["sdk-bag-reference-audit","--sdk-reference",str(reference)]):
+                self.assertEqual(run(args).returncode,2)
+            ref["revision"]+=1
+            reference.write_text(json.dumps(ref),encoding="utf-8")
+            self.assertEqual(run(["sdk-bag-reference-audit",str(capture),"--sdk-reference",str(reference)]).returncode,2)
 
     def test_duplicates_only_summed_by_raw_id(self):
         r = audit(demo_document())

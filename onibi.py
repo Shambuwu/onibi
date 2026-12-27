@@ -35,7 +35,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.81"
+VERSION = "0.1.82"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -687,9 +687,10 @@ def familiarity_self_test(backend):
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "inventory-diff", "inventory-diff-demo", "inventory-stock-template", "inventory-stock-audit", "inventory-stock-demo", "sdk-bag-audit", "sdk-bag-demo", "sdk-bag-diff", "inventory-capture-template", "inventory-capture-audit", "item-display-template", "item-display-audit", "inventory-capture-links-template", "inventory-capture-diff", "role-mapping-template", "role-mapping-audit", "catalogue-inspect", "catalogue-audit", "catalogue-code-template", "catalogue-demo", "effect-catalogue-inspect", "effect-catalogue-audit", "effect-code-template", "gear-demo", "gear-context-template", "gear-check", "gear-compare-demo", "gear-compare", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "core-fusion-demo", "core-fusion-check", "build-brief-demo", "build-brief-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "forge-options-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "full-reference-observe", "locale-key-observe", "scaled-record-self-test", "_scaled_record_fixture", "diagnostic-session", "equipment-view", "equipment-view-self-test", "familiarity-session", "familiarity-self-test", "_familiarity_fixture", "diagnostic-session-self-test", "reference-self-test", "full-reference-self-test", "locale-key-self-test", "_locale_fixture", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
+    p.add_argument("command", choices=["probe", "self-test", "inventory-demo", "inventory-template", "inventory-import", "inventory-diff", "inventory-diff-demo", "inventory-stock-template", "inventory-stock-audit", "inventory-stock-demo", "sdk-bag-audit", "sdk-bag-demo", "sdk-bag-diff", "sdk-bag-reference-audit", "inventory-capture-template", "inventory-capture-audit", "item-display-template", "item-display-audit", "inventory-capture-links-template", "inventory-capture-diff", "role-mapping-template", "role-mapping-audit", "catalogue-inspect", "catalogue-audit", "catalogue-code-template", "catalogue-demo", "effect-catalogue-inspect", "effect-catalogue-audit", "effect-code-template", "gear-demo", "gear-context-template", "gear-check", "gear-compare-demo", "gear-compare", "character-template", "character-demo", "planner-demo", "gear-plan", "planner-multi-demo", "gear-plan-multi", "core-plan-demo", "core-plan-check", "core-fusion-demo", "core-fusion-check", "build-brief-demo", "build-brief-check", "loadout-demo", "loadout-template", "loadout-check", "temper-demo", "temper-template", "temper-check", "progress-demo", "progress-template", "progress-check", "skill-demo", "skill-template", "skill-check", "soul-plan-demo", "soul-plan-check", "soul-batch-demo", "soul-batch-check", "soul-demo", "soul-template", "soul-check", "forge-demo", "forge-template", "forge-check", "forge-options-check", "remodel-demo", "remodel-template", "remodel-check", "anchor-observe", "anchor-self-test", "diff-observe", "diff-self-test", "_diff_fixture", "reference-observe", "full-reference-observe", "locale-key-observe", "scaled-record-self-test", "_scaled_record_fixture", "diagnostic-session", "equipment-view", "equipment-view-self-test", "familiarity-session", "familiarity-self-test", "_familiarity_fixture", "diagnostic-session-self-test", "reference-self-test", "full-reference-self-test", "locale-key-self-test", "_locale_fixture", "_reference_fixture", "record-observe", "record-self-test", "_record_fixture", "full-observe", "full-self-test", "_full_fixture", "companion-capture", "companion-capture-self-test", "companion-preview", "companion-self-test", "_anchor_fixture", "_fixture"])
     p.add_argument("input_file", nargs="?", help="Explicit local inventory JSON file for manual input commands")
     p.add_argument("--stock-evidence",help="Explicit local same-revision stock evidence JSON")
+    p.add_argument("--sdk-reference",help="Explicit same-revision local bag reference JSON (sdk-bag-reference-audit only)")
     p.add_argument("--after-inventory",help="Newer explicit local inventory or capture JSON for comparison")
     p.add_argument("--capture-bundle", action="store_true", help="Explicit integrated manual capture bundle for companion-capture")
     p.add_argument("--role-map",help="Explicit local confirmed role declaration JSON")
@@ -767,6 +768,8 @@ def main(argv=None) -> int:
         p.error("--role-map required for role-mapping-audit only")
     if args.capture_bundle and args.command not in ("companion-capture","companion-capture-self-test"):
         p.error("--capture-bundle requires companion-capture or its self-test")
+    if (args.command=="sdk-bag-reference-audit") != (args.sdk_reference is not None):
+        p.error("--sdk-reference is required for sdk-bag-reference-audit only")
     if (args.command=="inventory-stock-audit") != (args.stock_evidence is not None):
         p.error("--stock-evidence is required for inventory-stock-audit only")
     if (args.command in ("inventory-diff","inventory-capture-links-template","inventory-capture-diff","sdk-bag-diff")) != (args.after_inventory is not None):
@@ -1119,7 +1122,7 @@ def main(argv=None) -> int:
             p.error("gear-plan requires --set-kind, --set-id and --pieces")
     elif any(value is not None for value in target_args):
         p.error("Set goal options require gear-plan")
-    if (args.command in ("sdk-bag-audit", "sdk-bag-diff", "role-mapping-template", "role-mapping-audit", "inventory-capture-template", "inventory-capture-audit", "item-display-template", "item-display-audit", "inventory-capture-links-template", "inventory-capture-diff", "inventory-import", "inventory-diff", "inventory-stock-template", "inventory-stock-audit", "catalogue-audit", "catalogue-code-template", "effect-catalogue-audit", "effect-code-template", "gear-context-template", "gear-check", "gear-compare", "character-template", "gear-plan", "gear-plan-multi", "core-plan-check", "core-fusion-check", "build-brief-check", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-plan-check", "soul-batch-check", "soul-template", "soul-check", "forge-template", "forge-check", "forge-options-check", "remodel-template", "remodel-check", "companion-capture")) != (args.input_file is not None):
+    if (args.command in ("sdk-bag-audit", "sdk-bag-diff", "sdk-bag-reference-audit", "role-mapping-template", "role-mapping-audit", "inventory-capture-template", "inventory-capture-audit", "item-display-template", "item-display-audit", "inventory-capture-links-template", "inventory-capture-diff", "inventory-import", "inventory-diff", "inventory-stock-template", "inventory-stock-audit", "catalogue-audit", "catalogue-code-template", "effect-catalogue-audit", "effect-code-template", "gear-context-template", "gear-check", "gear-compare", "character-template", "gear-plan", "gear-plan-multi", "core-plan-check", "core-fusion-check", "build-brief-check", "loadout-template", "loadout-check", "temper-template", "temper-check", "progress-template", "progress-check", "skill-template", "skill-check", "soul-plan-check", "soul-batch-check", "soul-template", "soul-check", "forge-template", "forge-check", "forge-options-check", "remodel-template", "remodel-check", "companion-capture")) != (args.input_file is not None):
         p.error("Manual input commands require one local inventory file; other commands accept none")
     if args.command in ("companion-preview", "companion-self-test", "companion-capture","companion-capture-self-test"):
         from companion_window import launch_companion, CompanionError, self_test_capture
@@ -1138,14 +1141,19 @@ def main(argv=None) -> int:
         except CompanionError as exc:
             print(json.dumps({"version": VERSION, "status": "unavailable", "reason": str(exc)}))
             return 2
-    if args.command in ("sdk-bag-audit", "sdk-bag-demo", "sdk-bag-diff"):
-        from sdk_bag import audit, demo_document, compare as compare_sdk_bag
+    if args.command in ("sdk-bag-audit", "sdk-bag-demo", "sdk-bag-diff", "sdk-bag-reference-audit"):
+        from sdk_bag import audit, demo_document, compare as compare_sdk_bag, compare_reference
         from manual_inventory import read_json_document
         try:
             if args.command == "sdk-bag-demo":
                 print(json.dumps({"version": VERSION, "status": "synthetic-sdk-bag-demo",
                                   "read_bytes": 0, "live_verified": False,
                                   "fixture_document": demo_document(), "audit": audit(demo_document())}))
+            elif args.command == "sdk-bag-reference-audit":
+                result = compare_reference(read_json_document(Path(args.input_file)),
+                                           read_json_document(Path(args.sdk_reference)))
+                print(json.dumps({"version": VERSION, "status": "declared-sdk-bag-reference-audit",
+                                  "read_bytes": 0, "live_verified": False, "reference": result}))
             elif args.command == "sdk-bag-diff":
                 result = compare_sdk_bag(read_json_document(Path(args.input_file)),
                                          read_json_document(Path(args.after_inventory)))

@@ -200,6 +200,72 @@ def compare(before_document, after_document):
             "raw_id_changes": changes}
 
 
+
+def compare_reference(capture_document, reference_document):
+    """Check user-declared reference totals against one same-revision bag.
+
+    The reference's raw ID association is supplied, not independently decoded.
+    No name or persistent identity mapping is established by quantity agreement.
+    """
+    bag = audit(capture_document)
+    d = _object(reference_document, ("sdk_reference_schema", "source", "session",
+                                    "character", "revision", "build_sha256", "references"))
+    if (type(d["sdk_reference_schema"]) is not int or d["sdk_reference_schema"] != 1
+            or d["source"] != "declared-local-bag-quantity-reference"):
+        raise InventoryError("Unsupported SDK reference declaration")
+    stamp = CaptureStamp(Source.MANUAL, d["session"], d["character"], d["revision"], d["build_sha256"])
+    if (stamp.session, stamp.character, stamp.revision, stamp.build_sha256) != (
+            bag["session"], bag["character"], bag["revision"], bag["build_sha256"]):
+        raise InventoryError("SDK reference requires the exact capture identity and revision")
+    refs = d["references"]
+    if type(refs) is not list or not 1 <= len(refs) <= 64:
+        raise InventoryError("SDK reference requires 1 to 64 declared quantities")
+    expected = {}
+    for value in refs:
+        row = _object(value, ("itemId", "total"))
+        item_id = _integer(row["itemId"], 1, MAX_ID, "reference item ID")
+        total = _integer(row["total"], 0, BAG_SLOTS * MAX_ROW_QUANTITY, "reference total")
+        if item_id in expected:
+            raise InventoryError("Duplicate SDK reference item ID")
+        expected[item_id] = total
+    result = {
+        "session": bag["session"], "character": bag["character"],
+        "revision": bag["revision"], "build_sha256": bag["build_sha256"],
+        "bag_audit_status": bag["status"], "reference_count": len(expected),
+        "positive_reference_count": sum(v > 0 for v in expected.values()),
+        "zero_reference_count": sum(v == 0 for v in expected.values()),
+        "quantity_matches": None, "quantity_mismatches": None,
+        "separate_api_matches": None, "all_references_match": None,
+        "positive_zero_contrast_matches": None, "rows": [],
+        "live_verified": False, "full_inventory_verified": False,
+        "raw_id_mapping_verified": False, "inventory_modified": False,
+        "scope": "Explicit local-bag reference declarations only; the raw ID association and "
+                 "reference provenance are not independently verified. Zero is absence from "
+                 "this declared bag, not owned inventory or storehouse. Even matching separate "
+                 "API checks do not prove an atomic capture or a gear identity."
+    }
+    if not bag["declared_build_matches_pinned_sdk"]:
+        return {**result, "status": "declared-build-not-pinned"}
+    if bag["status"] != "declared-enumerations-match":
+        return {**result, "status": "reference-comparison-withheld"}
+    totals = {row["itemId"]: row["sum"] for row in bag["observed_sums_by_sdk_id"]}
+    checks = {row["itemId"]: row["status"] for row in bag["quantity_checks"]}
+    rows = []
+    for item_id, total in sorted(expected.items()):
+        observed = totals.get(item_id, 0)
+        rows.append({"itemId": item_id, "declared_reference_total": total,
+                     "declared_bag_sum": observed, "present_in_declared_bag": item_id in totals,
+                     "reference_status": "matches" if total == observed else "differs",
+                     "separate_api_check": checks.get(item_id, "not-requested")})
+    matches = sum(row["reference_status"] == "matches" for row in rows)
+    checks_match = sum(row["separate_api_check"] == "matches-declared-list" for row in rows)
+    all_match = matches == len(rows)
+    contrast = all_match and result["positive_reference_count"] > 0 and result["zero_reference_count"] > 0
+    return {**result, "status": "declared-reference-comparison",
+            "rows": rows, "quantity_matches": matches, "quantity_mismatches": len(rows)-matches,
+            "separate_api_matches": checks_match, "all_references_match": all_match,
+            "positive_zero_contrast_matches": contrast}
+
 def demo_document():
     rows = [{"index": 2, "itemId": 10, "quantity": 3},
             {"index": 19, "itemId": 10, "quantity": 5},
