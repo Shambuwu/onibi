@@ -2,6 +2,12 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.86 — Find candidate catalogue codes by exact item name
+
+    Onibi.exe catalogue-inspect --catalogue catalogue.json --catalogue-name "Cloud Reed" --catalogue-name "Moon Cap"
+
+Use a separately supplied local catalogue to prepare known-model diagnostic declarations without needing the code first. Names and optional category are exact, and all usable candidate codes retain the original catalogue fingerprint and byte-reversal collision status. Malformed or ambiguous keys are quarantined. No match or unique hypothesis establishes the game's live encoding, ownership or inventory completeness. No third-party dataset is bundled, and nothing reads the game.
+
 ## v0.1.85 — Compare carried and storehouse stock revisions
 
     Onibi.exe inventory-stock-diff earlier-capture.json --after-inventory later-capture.json
@@ -305,11 +311,15 @@ The [official v1.11 update](https://www.gamecity.ne.jp/nioh2/update.html) distin
 
 Read an explicitly supplied local plaintext catalogue JSON mapping four hex digits to objects with name and type strings. No catalogue dataset is bundled or fetched automatically. The audit identifies exact original file SHA-256, malformed or non-four-digit keys (quarantined without padding/truncation), malformed entries, case-collisions and distinct byte-reversed collisions. The public research source [equipment catalogue](https://github.com/alfizari/Nioh-2-Save-Editor/blob/main/items.json) at blob 2beaaca0fb77e3dbfe970d50b558c90bcbbba3cf contains 2,490 rows, of which 97 do not have exact four-hex keys; there are 37 non-palindromic byte-reversed pairs among the 2,393 valid keys. Therefore unknown byte order must never be guessed. The upstream dataset is not copied into Onibi.
 
+    Onibi.exe catalogue-inspect --catalogue catalogue.json --catalogue-name "Cloud Reed" --catalogue-name "Moon Cap"
+    Onibi.exe catalogue-inspect --catalogue catalogue.json --catalogue-name "Moon Cap" --catalogue-category "Armor - Head Armor"
     Onibi.exe catalogue-inspect --catalogue catalogue.json --catalogue-code A1B2
     Onibi.exe catalogue-inspect --catalogue catalogue.json --catalogue-code A1B2 --catalogue-order catalogue
     Onibi.exe catalogue-code-template manual.json
     Onibi.exe catalogue-audit manual.json --catalogue catalogue.json --code-observations codes.json
     Onibi.exe catalogue-demo
+
+Repeat --catalogue-name for up to 64 exact, case-sensitive names. Spaces and punctuation matter. The optional category matches the exact type across the batch. Each name_lookups result preserves query order and reports up to 64 candidates, the full count and truncation. Unavailable means no usable exact match in this file. Quarantined same-name rows count across all categories. Reversed-code conflicts remain visible even outside the filter. A single hypothesis cannot establish byte order, live identity or ownership. Keep these hints separate from observed codes.
 
 The code-template command creates a separate JSON document with missing code observations for every declared owned instance. Use the same session, character, revision and optional build fingerprint as the manual inventory; declare a known code only if actually observed, along with catalogue/reversed/unknown byte order. Catalogue audit compares exact independently visible names against the possible catalogue metadata, reporting missing, conflicting, ambiguous, or consistent evidence. Generic Weapon means either melee or ranged, not a proof of subtype. Neither unique metadata nor a name match promotes an observation, completes a partial capture, proves ownership, or populates a missing display name. No changes to the inventory file, no game access, no save decryption, no network by these commands.
 

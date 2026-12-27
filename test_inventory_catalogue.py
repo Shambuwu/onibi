@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 import hashlib
 import json
 import subprocess
+import os
 import sys
 import unittest
 from inventory import InventoryError,Observation,Source,Kind,synthetic_demo,Coverage
@@ -97,3 +98,73 @@ class CatalogueTests(unittest.TestCase):
             r=run(["catalogue-code-template",str(inv)])
             self.assertEqual(r.returncode,0,r.stderr+r.stdout)
             self.assertEqual(json.loads(r.stdout),code_template(self.snapshot))
+
+
+class NameInspection(unittest.TestCase):
+    def invoke(self, data, *args, command="catalogue-inspect"):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fiction.json"
+            path.write_bytes(data)
+            entry = [os.environ["ONIBI_PACKAGED_EXE"]] if os.environ.get("ONIBI_PACKAGED_EXE") else [sys.executable, "onibi.py"]
+            result = subprocess.run([*entry, command, "--catalogue", str(path), *args],
+                                    capture_output=True, text=True)
+            self.assertEqual(path.read_bytes(), data)
+            return result
+
+    def lookup(self, entries, *args):
+        data = json.dumps(entries).encode()
+        result = self.invoke(data, *args)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        doc = json.loads(result.stdout)
+        self.assertEqual(doc["catalogue"]["sha256"], hashlib.sha256(data).hexdigest())
+        self.assertFalse(doc["live_verified"])
+        self.assertEqual(doc["read_bytes"], 0)
+        for item in doc["name_lookups"]:
+            self.assertFalse(item["resolved_live_identity"] or item["ownership_verified"])
+        return doc["name_lookups"]
+
+    def test_exact_batch(self):
+        names = [" Lúnar ", "lúnar", "Lúnar", " Lúnar "]
+        rows = self.lookup({"a1a1": {"name": names[0], "type": "Weapon"}},
+                           *[s for name in names for s in ("--catalogue-name", name)])
+        self.assertEqual([r["name"] for r in rows], names)
+        self.assertEqual([r["status"] for r in rows], ["single-hypothesis", "unavailable",
+                                                        "unavailable", "single-hypothesis"])
+        self.assertEqual(rows[0]["candidates"][0]["reverse_status"], "same-code")
+
+    def test_filter_cannot_hide_reverse(self):
+        entries = {"aabb": {"name": "Fog", "type": "Weapon"},
+                   "BBAA": {"name": "Fog", "type": "Accessory"}}
+        query = ("--catalogue-name", "Fog")
+        self.assertEqual(self.lookup(entries, *query)[0]["status"], "ambiguous-name")
+        row = self.lookup(entries, *query, "--catalogue-category", "Weapon")[0]
+        self.assertEqual(row["status"], "ambiguous-code-order")
+        self.assertEqual(row["candidates"][0]["reversed_code"], "BBAA")
+        self.assertEqual(self.lookup(entries, *query, "--catalogue-category", "weapon")[0]["status"],
+                         "unavailable")
+
+    def test_quarantine_and_invalid_reverse(self):
+        entries = {"ABCD": {"name": "A", "type": "Hat"}, "abcd": {"name": "B", "type": "Hat"},
+                   "CDAB": {"name": "C", "type": "Hat"}, "123": {"name": "C", "type": "Hat"},
+                   "0012": {"name": "D"}, "1200": {"name": "E", "type": "Hat"}}
+        rows = self.lookup(entries, *[s for name in "ABCDE" for s in ("--catalogue-name", name)])
+        self.assertEqual([r["quarantined_same_name_all_categories"] for r in rows], [1,1,1,1,0])
+        self.assertEqual([r["candidate_count"] for r in rows], [0,0,1,0,1])
+        self.assertEqual(rows[2]["status"], "ambiguous-name")
+        self.assertEqual(rows[2]["candidates"][0]["reverse_status"], "ambiguous-key")
+        self.assertEqual(rows[4]["candidates"][0]["reverse_status"], "invalid-entry")
+
+    def test_explicit_truncation(self):
+        row = self.lookup({f"{i:04X}": {"name": "Gem", "type": "Stone"} for i in range(65)},
+                          "--catalogue-name", "Gem")[0]
+        self.assertEqual((row["candidate_count"], len(row["candidates"]), row["truncated"]), (65,64,True))
+        self.assertEqual(row["status"], "ambiguous-name")
+
+    def test_reject_bad_modes_and_input(self):
+        query = ("--catalogue-name", "Gem")
+        for args in [("--catalogue-category", "Weapon"), ("--catalogue-name", " "),
+                     (*query, "--catalogue-code", "0012"), (*query, "--catalogue-order", "unknown"),
+                     query * 65]:
+            self.assertEqual(self.invoke(b"{}", *args).returncode, 2)
+        self.assertEqual(self.invoke(b"{}", *query, command="effect-catalogue-inspect").returncode, 2)
+        self.assertEqual(self.invoke(b'{"ABCD":{},"ABCD":{}}', *query).returncode, 2)
