@@ -35,7 +35,7 @@ from soul_match import soul_demo, manual_template as soul_template, read_soul_fi
 from skill_plan import skill_demo, manual_template as skill_template, read_skill_file
 from progression import progression_demo, manual_template as progress_template, read_progress_file
 
-VERSION = "0.1.85"
+VERSION = "0.1.86"
 GAME = "nioh2.exe"
 MAX_READ = 4096
 MAX_EXE_BYTES = 512 * 1024 * 1024
@@ -703,6 +703,8 @@ def main(argv=None) -> int:
     p.add_argument("--capture-links",help="Explicit local confirmed one-to-one links JSON for inventory-capture-diff")
     p.add_argument("--catalogue",help="Explicit local item catalogue JSON keyed by catalogue codes")
     p.add_argument("--catalogue-code",action="append",help="Exact four-hex code for catalogue-inspect, up to 64")
+    p.add_argument("--catalogue-name", action="append", help="Exact local item name, repeat up to 64 times")
+    p.add_argument("--catalogue-category", help="Exact item type for all --catalogue-name queries")
     p.add_argument("--catalogue-order",choices=["catalogue","reversed","unknown"],help="Explicit byte order, default unknown")
     p.add_argument("--effect-observations",help="Explicit same-revision manual effect row observations JSON")
     p.add_argument("--code-observations",help="Explicit same-revision manual code observation JSON")
@@ -786,6 +788,11 @@ def main(argv=None) -> int:
         p.error("inventory-capture-diff requires both display sidecar options or neither")
     if (args.command=="inventory-capture-diff") != (args.capture_links is not None):
         p.error("--capture-links is required for inventory-capture-diff only")
+    if args.catalogue_name is not None or args.catalogue_category is not None:
+        if (args.command != "catalogue-inspect" or not args.catalogue_name or
+                len(args.catalogue_name) > 64 or args.catalogue_code is not None or
+                args.catalogue_order is not None):
+            p.error("Use --catalogue-name with catalogue-inspect only, without code or order (max 64)")
     cat_args=(args.catalogue,args.catalogue_code,args.catalogue_order,args.code_observations)
     if args.command=="effect-catalogue-audit" and args.effect_observations is None:
         p.error("--effect-observations required for effect-catalogue-audit")
@@ -1254,10 +1261,14 @@ def main(argv=None) -> int:
         except InventoryError:
             print(json.dumps({"version":VERSION,"status":"invalid-effect-catalogue-input","live_verified":False}));return 2
     if args.command in ("catalogue-demo","catalogue-inspect"):
-        from inventory_catalogue import demo,read_catalogue,CodeOrder
+        from inventory_catalogue import demo,read_catalogue,CodeOrder,inspect_names
         try:
             if args.command=="catalogue-demo":
                 print(json.dumps({"version":VERSION,"status":"synthetic-catalogue-demo","read_bytes":0,"live_verified":False,"audit":demo()}))
+            elif args.catalogue_name:
+                print(json.dumps({"version": VERSION, "status": "local-catalogue-inspect",
+                                  "live_verified": False, "read_bytes": 0,
+                                  **inspect_names(args.catalogue, args.catalogue_name, args.catalogue_category)}))
             else:
                 c=read_catalogue(Path(args.catalogue))
                 order=CodeOrder(args.catalogue_order or "unknown")

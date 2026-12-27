@@ -95,7 +95,9 @@ class Catalogue:
                 "resolved_live_identity":False}
 
 def parse_catalogue_bytes(data):
-    raw=parse_json_bytes(data)
+    return _parse_catalogue(data,parse_json_bytes(data))
+
+def _parse_catalogue(data,raw):
     if type(raw) is not dict or len(raw)>MAX_CATALOGUE_ENTRIES:
         raise InventoryError("Expected bounded catalogue object keyed by four-hex codes")
     entries={};duplicate=set();seen=set();malformed=invalid=0
@@ -116,6 +118,68 @@ def parse_catalogue_bytes(data):
         entries[c]=Entry(c,d["name"],d["type"])
     return Catalogue(tuple(entries[k] for k in sorted(entries)),tuple(sorted(duplicate)),
                      sha256(data).hexdigest(),len(raw),malformed,invalid)
+
+def inspect_names(path, names, category=None):
+    """Exact, ordered queries. Never infer byte order or select an instance."""
+    if not 1 <= len(names) <= MAX_LOOKUPS:
+        raise InventoryError("Expected 1 to 64 item names")
+    for value in [*names, *([] if category is None else [category])]:
+        _text(value)
+        if not value.strip() or not value.isprintable():
+            raise InventoryError("Invalid search text")
+    data = read_json_file_bytes(Path(path))
+    raw = parse_json_bytes(data)
+    catalogue = _parse_catalogue(data, raw)
+    index = catalogue.index
+    ambiguous = set(catalogue.ambiguous_codes)
+    rejected = Counter()
+    invalid = set()
+    # Retain evidence from rows the forward index quarantines, including
+    # both spellings of a colliding key. Never emit their codes as matches.
+    for key, row in raw.items():
+        try:
+            code = canonical(key)
+        except InventoryError:
+            code = None
+        if code in index:
+            continue
+        if code is not None:
+            invalid.add(code)
+        if isinstance(row, dict) and isinstance(row.get("name"), str):
+            rejected[row["name"]] += 1
+
+    results = []
+    for name in names:
+        matches = [e for e in catalogue.entries if e.name == name and
+                   (category is None or e.category == category)]
+        candidates = []
+        for entry in matches:
+            other = reverse(entry.code)
+            if other == entry.code:
+                collision = "same-code"
+            elif other in ambiguous:
+                collision = "ambiguous-key"
+            elif other in invalid:
+                collision = "invalid-entry"
+            elif other in index:
+                collision = "other-entry"
+            else:
+                collision = "none"
+            candidates.append({**entry.to_dict(), "reversed_code": other,
+                               "reverse_status": collision})
+        status = "unavailable"
+        if candidates:
+            status = "single-hypothesis"
+            if len(candidates) > 1 or rejected[name]:
+                status = "ambiguous-name"
+            elif candidates[0]["reverse_status"] not in ("none", "same-code"):
+                status = "ambiguous-code-order"
+        results.append({"name": name, "category_filter": category, "status": status,
+                        "quarantined_same_name_all_categories": rejected[name],
+                        "candidate_count": len(candidates), "candidates": candidates[:MAX_LOOKUPS],
+                        "truncated": len(candidates) > MAX_LOOKUPS,
+                        "resolved_live_identity": False, "ownership_verified": False})
+    return {"catalogue": catalogue.report(), "name_lookups": results}
 
 def read_catalogue(path):
     return parse_catalogue_bytes(read_json_file_bytes(Path(path)))
