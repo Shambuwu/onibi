@@ -2,6 +2,13 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.83 — Separate Soul Core and Picture Scroll evidence
+
+    Onibi.exe inventory-aux-template capture.json
+    Onibi.exe inventory-aux-audit capture.json --auxiliary-evidence auxiliary.json
+
+The auxiliary inventory sidecar is bound to the exact manual capture bundle, including its stock and effect observations. It preserves separate carried and storehouse Soul Core records, as well as a distinct Picture Scroll list and an observed equipped-scroll reference. A repeated model is not a repeated instance: shared record IDs across gear, stacks, cores and scrolls are rejected. Independent counts, missing locations, core purity/rank/attunement cost, scroll clearance and literal effect observations stay explicit. Incomplete evidence is not promoted to complete ownership or a planner input. See the [auxiliary inventory contract](docs/auxiliary-inventory.md) and [official update history](https://www.gamecity.ne.jp/nioh2/update.html) for the separate collection precedent.
+
 ## v0.1.82 — Check independently declared SDK reference quantities
 
     Onibi.exe sdk-bag-reference-audit bag.json --sdk-reference reference.json
