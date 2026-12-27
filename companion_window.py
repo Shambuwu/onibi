@@ -188,6 +188,17 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                                 raise CompanionError("Build priority missing")
                         elif "at least 2.5 over" not in detail.cget("text") or model.card.pose is not Pose.ALERT:
                             raise CompanionError("Build priority not displayed")
+                        if model.auxiliary_path is not None:
+                            for text_label, expected in (("Soul Cores · carried","1 declared rows; declared count matches"),
+                                                        ("Soul Cores · storehouse","Not observed"),
+                                                        ("Picture Scrolls · list","1 declared rows; declared count matches"),
+                                                        ("Equipped scroll evidence","Example scroll; declared cleared")):
+                                for _ in range(len(model.cards)):
+                                    if title.cget("text")==text_label:
+                                        break
+                                    next_button.invoke()
+                                if title.cget("text")!=text_label or expected not in detail.cget("text"):
+                                    raise CompanionError("Auxiliary inventory evidence card missing")
                         if model.display_path is not None:
                             for _ in range(len(model.cards)):
                                 if title.cget("text") == "Display · Base Attack":
@@ -271,6 +282,16 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                             reload_button.invoke()
                             if not any(c.title=="Swap effect · Example gold" for c in model.cards):
                                 raise CompanionError("Restored effect evidence did not restore comparison")
+                        if model.auxiliary_path is not None:
+                            for failure in ("auxiliary", "auxiliary-invalid"):
+                                test_reload(failure)
+                                reload_button.invoke()
+                                if title.cget("text")!="Capture withheld" or len(model.cards)!=1:
+                                    raise CompanionError("Invalid auxiliary inventory did not clear capture")
+                                test_reload("restore")
+                                reload_button.invoke()
+                                if not any(c.title=="Soul Cores · carried" for c in model.cards):
+                                    raise CompanionError("Restored auxiliary inventory did not restore cards")
                         test_reload(False)
                         reload_button.invoke()
                         if title.cget("text")!="Capture withheld" or model.card.pose is not Pose.ALERT or len(model.cards)!=1:
@@ -279,6 +300,13 @@ def launch_companion(*, self_test=False, model=None, test_reload=None) -> dict:
                         reload_button.invoke()
                         if title.cget("text")!=("Inventory capture evidence" if model.bundle else "Local inventory") or "Revision 2" not in detail.cget("text"):
                             raise CompanionError("Valid newer capture did not restore cards")
+                        if model.auxiliary_path is not None:
+                            for _ in range(len(model.cards)):
+                                if title.cget("text")=="Soul Cores · carried":
+                                    break
+                                next_button.invoke()
+                            if "2 declared rows; declared count matches" not in detail.cget("text"):
+                                raise CompanionError("Auxiliary inventory newer revision did not replace cards")
                     motion_button.invoke()
                     if motion.get() or timer is not None:
                         raise CompanionError("Animation did not stop")
@@ -322,6 +350,7 @@ def self_test_capture(*,bundle=False):
     from dataclasses import replace
     from inventory import Source, Observation
     from inventory_capture import template as capture_template
+    from auxiliary_inventory import template as auxiliary_template, CORE_FIELDS, SCROLL_FIELDS
     from build_brief import brief_fixture
     from gear_compare import compare_fixture
     from item_display_stats import template as display_template
@@ -339,6 +368,7 @@ def self_test_capture(*,bundle=False):
         skill_path=Path(folder)/"skills.json"
         gear_path=Path(folder)/"gear-context.json"
         effect_path=Path(folder)/"effects.json"
+        auxiliary_path=Path(folder)/"auxiliary.json"
         _,skills=example_plan()
         _,_,budget,progress=brief_fixture()
         snap,profile,slot,candidate=compare_fixture()
@@ -370,6 +400,23 @@ def self_test_capture(*,bundle=False):
             else:
                 effect_path.write_text(json.dumps(effects),encoding="utf-8")
             path.write_text(json.dumps(document),encoding="utf-8")
+            if bundle:
+                auxiliary=auxiliary_template(document)
+                known=lambda value: Observation.observed(value).to_dict()
+                missing=lambda: Observation.missing().to_dict()
+                auxiliary["soul_cores"]=[
+                    {"instance_id":f"example-core-{i}", "location":known("carried"),
+                     **{field:missing() for field in CORE_FIELDS},
+                     "name":known("Example core"),"purified":known(True)}
+                    for i in range(n)]
+                auxiliary["picture_scrolls"]=[
+                    {"instance_id":"example-scroll","name":known("Example scroll"),
+                     **{field:missing() for field in SCROLL_FIELDS if field!="name"},
+                     "cleared":known(True)}]
+                for scope,count in (("carried-cores",n),("scroll-list",1)):
+                    auxiliary["scopes"][scope]={"coverage":"complete","independent_record_count":known(count)}
+                auxiliary["equipped_scroll"]=known("example-scroll")
+                auxiliary_path.write_text(json.dumps(auxiliary),encoding="utf-8")
             display=display_template(captured)
             for item,context,value in zip(captured.items,("equipped","comparison-candidate"),(300,320)):
                 display["items"][item.instance_id]["display_context"]=Observation.observed(context).to_dict()
@@ -397,7 +444,12 @@ def self_test_capture(*,bundle=False):
                     broken=json.loads(path.read_text(encoding="utf-8"));broken["effects"]=None
                     path.write_text(json.dumps(broken),encoding="utf-8")
                 else: effect_path.write_text("null",encoding="utf-8")
+            elif valid=="auxiliary":
+                broken=json.loads(auxiliary_path.read_text(encoding="utf-8"))
+                broken["equipped_scroll"]=Observation.observed(None).to_dict()
+                auxiliary_path.write_text(json.dumps(broken),encoding="utf-8")
+            elif valid=="auxiliary-invalid": auxiliary_path.write_text("null",encoding="utf-8")
             elif valid=="restore": write_revision(1)
             elif valid: write_revision(2)
             else: forge_path.write_text("null",encoding="utf-8")
-        return launch_companion(self_test=True,model=CaptureModel(path,profile_path,loadout_path,progress_path,comparison=(slot,candidate),bundle=bundle,display_path=display_path,forge_path=forge_path,skill_path=skill_path,gear_path=gear_path,effect_path=None if bundle else effect_path),test_reload=mutate)
+        return launch_companion(self_test=True,model=CaptureModel(path,profile_path,loadout_path,progress_path,comparison=(slot,candidate),bundle=bundle,display_path=display_path,forge_path=forge_path,skill_path=skill_path,gear_path=gear_path,effect_path=None if bundle else effect_path,auxiliary_path=auxiliary_path if bundle else None),test_reload=mutate)
