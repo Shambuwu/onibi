@@ -2,6 +2,12 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.82 — Check independently declared SDK reference quantities
+
+    Onibi.exe sdk-bag-reference-audit bag.json --sdk-reference reference.json
+
+Use a separate same-revision local reference declaration to compare positive and zero raw-ID totals with the SDK bag observation. Multiple slots with the same raw SDK ID are summed; separately returned API quantities remain distinct evidence. Mismatches and unrequested checks are explicit, and the complete comparison is withheld for an unstable or contradicted list or different declared build. No live reading, item identity mapping or completeness is inferred. See [SDK reference contract](docs/sdk-bag-contract.md#checking-declared-reference-quantities).
+
 ## v0.1.81 — Reconcile declared SDK bag revisions
 
     Onibi.exe sdk-bag-diff earlier-sdk.json --after-inventory later-sdk.json
