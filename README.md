@@ -2,6 +2,12 @@
 
 A personal, read-only Windows companion for Nioh 2 singleplayer. A small animated Scampuss-inspired cat will offer contextual build advice as the player progresses toward the Underworld and Depths.
 
+## v0.1.85 — Compare carried and storehouse stock revisions
+
+    Onibi.exe inventory-stock-diff earlier-capture.json --after-inventory later-capture.json
+
+The two original manual capture bundles are independently audited and must share the same declared identity and increasing revision. Each location reports separate gear and stack record-count differences only when its corresponding counts are consistent at both revisions. Model quantity changes are calculated only for a complete and exact declared stack scope at both revisions, aggregating duplicate stack rows without linking their identities. An absent model is zero only inside that exact scope. Combined carried-plus-storehouse totals require all four stack scopes to be exact; opposite location deltas are flagged as offsetting, never inferred to be an actual transfer. Partial or conflicting scopes withhold their changes without suppressing valid independent location data. No ownership, crafting availability, live game access or full inventory is inferred.
+
 ## v0.1.84 — Show auxiliary inventory evidence in the companion
 
     Onibi.exe companion-capture capture.json --capture-bundle --auxiliary-evidence auxiliary.json
